@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/bench/">
+    <Project Path="bench/PngSmush.Benchmarks/PngSmush.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/PngSmush.WebDemo/PngSmush.WebDemo.csproj" />
+    <Project Path="samples/Quantize/Quantize.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/PngSmush/PngSmush.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PngSmush.Tests/PngSmush.Tests.csproj" />
+  </Folder>
+</Solution>

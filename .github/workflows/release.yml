@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (e.g. 0.1.0). Defaults to the tag name.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# PngSmush is a pure-managed, MIT-licensed package with no native dependencies,
+# so the release pipeline is a single pack-and-publish job.
+jobs:
+  pack:
+    name: pack & publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # required for NuGet Trusted Publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          # Both runtimes so PngSmush's net8.0 and net10.0 targets build.
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = '${{ github.event.inputs.version }}'
+          if ([string]::IsNullOrWhiteSpace($v)) {
+            $v = '${{ github.ref_name }}' -replace '^v', ''
+          }
+          if ([string]::IsNullOrWhiteSpace($v)) { $v = '0.0.0-dev' }
+          Write-Host "Version: $v"
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Pack
+        run: >
+          dotnet pack src/PngSmush/PngSmush.csproj
+          -c Release
+          -p:Version=${{ steps.ver.outputs.version }}
+          -p:ContinuousIntegrationBuild=true
+          -o artifacts/nupkg
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nupkg
+          path: artifacts/nupkg/*
+
+      # Trusted Publishing: exchange the GitHub OIDC token for a short-lived
+      # (1 hour) nuget.org API key. Requested immediately before the push.
+      - name: NuGet login (OIDC -> temp API key)
+        id: login
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: NuGet/login@v1
+        with:
+          # Your nuget.org username (profile name), NOT your email address.
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to NuGet
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: >
+          dotnet nuget push "artifacts/nupkg/*.nupkg"
+          --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate

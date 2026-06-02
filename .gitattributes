@@ -1,0 +1,13 @@
+# Normalize line endings: store text as LF in the repo.
+* text=auto
+
+# Force LF for files executed on Linux/macOS CI runners or by pwsh.
+*.sh   text eol=lf
+*.ps1  text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+
+# Treat binaries and images as binary.
+*.dll    binary
+*.pdb    binary
+*.png    binary

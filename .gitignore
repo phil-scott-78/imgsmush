@@ -1,0 +1,17 @@
+# .NET build output
+[Bb]in/
+[Oo]bj/
+artifacts/
+*.user
+
+# BenchmarkDotNet results
+BenchmarkDotNet.Artifacts/
+
+# Playwright MCP verification artifacts
+.playwright-mcp/
+
+# IDE / OS
+.vs/
+.idea/
+*.swp
+.DS_Store

@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!--
+    PngSmush: a clean-room, standalone, MIT-licensed pure-C# image color
+    quantizer and indexed-PNG encoder. Written solely from the specs in
+    docs/port-spec. Contains NO code derived from the GPL libimagequant /
+    imagequant sources. Deliberately has NO ProjectReference and NO
+    PackageReference - pure BCL only.
+  -->
+
+  <PropertyGroup>
+    <PackageId>PngSmush</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>PngSmush contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>PngSmush is a pure-C#, clean-room image color quantizer and indexed-PNG encoder. It converts 32-bit RGBA images into high-quality 8-bit palette (indexed) PNGs - median cut, k-means refinement, and edge-aware Floyd-Steinberg dithering - with no native dependencies. MIT licensed.</Description>
+    <PackageTags>quantization;palette;png;indexed;image;color;pngquant;dithering</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/phil-scott-78/PngSmush</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/phil-scott-78/PngSmush</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <!-- Ship the actual MIT license text alongside the SPDX expression. -->
+    <None Include="LICENSE-MIT" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>
