@@ -38,9 +38,9 @@ These four pieces are pure numeric kernels: no I/O, no bitstream, no boolean cod
 
 **Explicitly deferred / out of scope (noted where relevant):**
 
-- **B_PRED** (the per-4×4 intra mode, RFC 6386 §12.3) is **deferred**. `Vp8IntraMode` enumerates only the four whole-block modes; the ten 4×4 sub-block prediction modes are not implemented. The encoder only emits 16×16-luma + 8×8-chroma whole-block prediction.
+- **B_PRED** (the per-4×4 luma intra mode, RFC 6386 §12.3) **is implemented** (§4.6): `Vp8Predict.PredictSubBlock` provides the ten 4×4 sub-block modes, and `Vp8Encoder` picks B_PRED versus whole-block 16×16 luma by a rate-distortion decision (Spec 08 §6.4). Chroma prediction remains whole-block 8×8 only.
 - Inter prediction / motion (VP8 supports only intra in this encoder — every frame is a key frame).
-- Loop filtering, multiple segments, and per-segment quantizer deltas. `Vp8Quant.ForBaseIndex` uses a single segment with all per-type deltas zero.
+- The in-loop deblocking filter is signalled only (the decoder applies RFC §15), and the five per-block-type quantizer deltas are left at zero. (**Segmentation is implemented** — up to four activity-based segments with per-segment quantizers, Spec 08 §6.6 — and rate-distortion trellis quantization is layered on the round-to-nearest quantizer, §6.3.)
 - The boolean entropy coder, token probabilities, and macroblock header serialization (Spec 06).
 
 ---
@@ -318,7 +318,7 @@ This inverse is **not** the bit-for-bit inverse of the forward (forward is Q16, 
 
 `Predict` handles both block sizes through the `size` parameter: **16** for the 16×16 luma block, **8** for each 8×8 chroma (U and V) block. The same four modes serve both; VP8 uses identical whole-block prediction math at both sizes (only the DC normalization shift differs, §4.4).
 
-> **B_PRED deferred.** RFC 6386 §12.3's per-4×4 intra modes (the 10 sub-block modes, `B_DC_PRED`…`B_HU_PRED`) are **not** implemented. The encoder only ever uses these four whole-block modes. `size` is always 16 or 8.
+These four whole-block modes serve all 16×16 luma and 8×8 chroma blocks. The per-4×4 **luma** sub-block modes (`B_DC_PRED`…`B_HU_PRED`) are a separate path, specified in §4.6.
 
 ### 4.2 Neighbour inputs and the 127/129 border convention
 
@@ -437,6 +437,21 @@ The rounding bias is half the divisor (`+size` for a `2·size`-element mean over
 | 16 | false | false | — | — | constant | 128 |
 
 (All four collapse to 128 for uniform 128-valued neighbours, as expected.)
+
+### 4.6 B_PRED 4×4 sub-block prediction — `PredictSubBlock` (RFC 6386 §12.3)
+
+For a B_PRED macroblock each 4×4 luma sub-block is predicted independently with one of **ten** modes. The first four mirror the whole-block modes at 4×4 size (`B_DC_PRED`, `B_TM_PRED`, and smoothed `B_VE_PRED`/`B_HE_PRED`); the other six are diagonal modes unique to sub-blocks (`B_LD/B_RD/B_VR/B_VL/B_HD/B_HU`), which propagate predictor values along ±45°, ±27°, and ±63° lines. All are exact transcriptions of the RFC §12.3 reference code, using the two averaging primitives
+
+```
+avg2(x, y)    = (x + y + 1) >> 1            // synthetic pixel between x and y
+avg3(x, y, z) = (x + 2y + z + 2) >> 2       // smoothed pixel centered at y
+```
+
+`PredictSubBlock` receives the 8-pixel above row `A[0..7]` (the 4 pixels directly above **followed by the 4 above-and-to-the-right**), the corner `P`, and the 4-pixel left column `L[0..3]`; the southeast/horizontal diagonals also use the 9 "edge" pixels `E = {L[3],L[2],L[1],L[0],P,A[0],A[1],A[2],A[3]}`.
+
+**The above-right pixels are the subtle part** (RFC §12.3). Because macroblocks reconstruct in raster order, the four extra pixels above-and-right of a *right-edge* sub-block (indices 3, 7, 11, 15) are not yet constructed; all four right-edge sub-blocks instead reuse the macroblock's `(-1,16..19)` pixels — the four immediately above-right of the whole macroblock. Those use the value at `(-1,15)` replicated for the rightmost macroblock in a row, and `127` for the top macroblock row. `Vp8Encoder` assembles these per sub-block and feeds the serial intra-macroblock reconstruction (Spec 08 §6.4); the reconstruction is **decoder-exact** for the same reason the whole-block path is (§2.1), so the encoder predicts each sub-block from the same already-reconstructed neighbours the decoder will.
+
+Unlike the whole-block path, a B_PRED sub-block keeps its **own DC** (there is no Y2 block): the DC coefficient is quantized with the `Y1Dc` step and the AC with `Y1Ac`, and the residual is entropy-coded as plane 3 (Spec 08 §4.9, §5.2).
 
 ---
 
@@ -601,7 +616,7 @@ Two 128-entry tables map a quantizer index `q ∈ [0, 127]` to a DC and an AC st
 
 ### 6.2 Step derivation — `ForBaseIndex` (RFC 6386 §14.1)
 
-Given a base quantizer index, this derives the six per-block-type steps. v1 uses a **single segment with all per-type deltas zero**, so the base index feeds every lookup directly:
+Given a base quantizer index, this derives the six per-block-type steps. The five per-block-type delta offsets are zero, so the (per-segment) base index feeds every lookup directly. `Vp8Encoder` calls this once per **segment** (Spec 08 §6.6) — segmentation supplies the per-segment base index; this function turns each into the six steps:
 
 ```csharp
 internal static Vp8Quant ForBaseIndex(int baseQIndex)
@@ -636,7 +651,7 @@ The six steps and their RFC 6386 §14.1 derivation rules:
 
 These three adjustments (Y2 DC ×2, Y2 AC ×1.55 floored at 8, UV DC capped at 132) are the exact scale/clamp constants from the spec. The base index is clamped to `[0, 127]` to stay within the table bounds.
 
-> **Per-segment deltas deferred.** RFC 6386 also allows separate Y1-DC, Y2-DC, Y2-AC, UV-DC, UV-AC delta offsets in the frame header. v1 sets them all to zero (single segment), so `ForBaseIndex` is the complete derivation.
+> **Per-block-type deltas zero.** RFC 6386 also allows separate Y1-DC, Y2-DC, Y2-AC, UV-DC, UV-AC delta offsets in the frame header; the encoder leaves all five at zero, so `ForBaseIndex` is the complete per-type derivation. Per-**segment** quantization (a different mechanism) *is* used — up to four segments, each with its own base index fed through this function (Spec 08 §6.6).
 
 ### 6.3 Quantize — `Quantize` (encoder choice)
 
@@ -649,7 +664,7 @@ internal static int Quantize(int coefficient, int step)
 }
 ```
 
-Symmetric round-to-nearest, ties away from zero: add half the step before the integer divide, with sign handled by negating the magnitude path. The bias (`step/2`) is the encoder's choice — the decoder never sees it; it only multiplies the resulting level back by `step`. A more elaborate encoder could use a different bias or rate-distortion-optimized rounding; this is the simple baseline.
+Symmetric round-to-nearest, ties away from zero: add half the step before the integer divide, with sign handled by negating the magnitude path. The bias (`step/2`) is the encoder's choice — the decoder never sees it; it only multiplies the resulting level back by `step`. This is the per-coefficient baseline; the orchestrator then applies **rate-distortion-optimized (trellis) quantization** on top of it (Spec 08 §6.5), refining the chosen mode's levels to minimise `D + λ·R` before reconstruction. Both are pure encoder choices — any integer levels decode.
 
 ### 6.4 Dequantize — `Dequantize` (decoder-exact)
 
@@ -698,7 +713,7 @@ The decoder-exact halves (steps 5 dequant, 6 inverse transforms, and the predict
 | Chroma subsampling | 4:2:0, 2×2 RGB **sum** → U/V, average folded into shift | Avoids a separate divide; keeps full precision in `ClipUv` |
 | Edge handling | Replicate last visible row/col into padded MB region | Every macroblock complete; kernels never read past plane bounds |
 | Padding granularity | Round up to whole 16×16 macroblocks | VP8 codes whole macroblocks; visible W/H reported for crop |
-| Intra modes | Whole-block DC/V/H/TM only; **B_PRED deferred** | 4×4 sub-block prediction is a later quality enhancement |
+| Intra modes | Whole-block DC/V/H/TM **and B_PRED** (10 × 4×4 luma sub-block modes), chosen per-MB by rate-distortion | Full keyframe intra mode set (RFC §12.2/§12.3); chroma stays whole-block 8×8 |
 | 127/129 border | Baked into neighbour arrays by caller; flags gate DC only | Keeps V/H/TM array-driven; matches RFC 6386 §12.2 convention |
 | DC all-edge fallback | Constant 128 | RFC 6386 §12.2: no neighbours ⇒ mid-grey, not 127/129 average |
 | Inverse DCT / WHT | Verbatim RFC 6386 §14.3 | Decoder-exact; encoder must reconstruct identically |

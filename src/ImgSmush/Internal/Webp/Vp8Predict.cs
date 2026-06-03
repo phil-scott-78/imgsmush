@@ -93,6 +93,271 @@ internal static class Vp8Predict
         }
     }
 
+    /// <summary>B_PRED 4x4 sub-block intra modes (RFC 6386 §11.2 order).</summary>
+    internal enum Vp8SubMode
+    {
+        /// <summary>DC of the 4 above + 4 left pixels.</summary>
+        Dc = 0,
+
+        /// <summary>TrueMotion (propagate second differences).</summary>
+        Tm = 1,
+
+        /// <summary>Vertical, smoothed.</summary>
+        Ve = 2,
+
+        /// <summary>Horizontal, smoothed.</summary>
+        He = 3,
+
+        /// <summary>Left-down 45° diagonal.</summary>
+        Ld = 4,
+
+        /// <summary>Right-down 45° diagonal.</summary>
+        Rd = 5,
+
+        /// <summary>Vertical-right diagonal.</summary>
+        Vr = 6,
+
+        /// <summary>Vertical-left diagonal.</summary>
+        Vl = 7,
+
+        /// <summary>Horizontal-down diagonal.</summary>
+        Hd = 8,
+
+        /// <summary>Horizontal-up diagonal.</summary>
+        Hu = 9,
+    }
+
+    /// <summary>Number of 4x4 sub-block intra modes.</summary>
+    internal const int NumSubModes = 10;
+
+    private static int Avg3(int x, int y, int z) => (x + y + y + z + 2) >> 2;
+
+    private static int Avg2(int x, int y) => (x + y + 1) >> 1;
+
+    /// <summary>
+    /// Predicts a single 4x4 luma sub-block for B_PRED (RFC 6386 §12.3). The reference's
+    /// row "A" holds the 4 pixels above (<paramref name="above"/>[0..3]) followed by the 4
+    /// above-and-to-the-right pixels (<paramref name="above"/>[4..7]); "L" is the 4 pixels
+    /// to the left, and "P" the above-left corner. The caller is responsible for supplying
+    /// the correct above-right pixels for right-edge sub-blocks and the 127/129 border
+    /// values at frame edges (RFC §12.3). Output is the 4x4 block, row-major.
+    /// </summary>
+    internal static void PredictSubBlock(Vp8SubMode mode, ReadOnlySpan<byte> above, byte aboveLeft, ReadOnlySpan<byte> left, Span<byte> output)
+    {
+        // A[0..7] = above row (+ above-right), P = corner, L[0..3] = left column.
+        // E[9] are the "edge" pixels used by the southeast/horizontal diagonals:
+        //   E = { L[3], L[2], L[1], L[0], P, A[0], A[1], A[2], A[3] }.
+        int p = aboveLeft;
+        Span<int> a = stackalloc int[8];
+        for (int i = 0; i < 8; i++)
+        {
+            a[i] = above[i];
+        }
+
+        Span<int> l = stackalloc int[4];
+        for (int i = 0; i < 4; i++)
+        {
+            l[i] = left[i];
+        }
+
+        Span<int> e = stackalloc int[9];
+        e[0] = l[3];
+        e[1] = l[2];
+        e[2] = l[1];
+        e[3] = l[0];
+        e[4] = p;
+        e[5] = a[0];
+        e[6] = a[1];
+        e[7] = a[2];
+        e[8] = a[3];
+
+        switch (mode)
+        {
+            case Vp8SubMode.Dc:
+            {
+                int v = 4;
+                for (int i = 0; i < 4; i++)
+                {
+                    v += a[i] + l[i];
+                }
+
+                v >>= 3;
+                output.Slice(0, 16).Fill((byte)v);
+                break;
+            }
+
+            case Vp8SubMode.Tm:
+            {
+                for (int r = 0; r < 4; r++)
+                {
+                    for (int c = 0; c < 4; c++)
+                    {
+                        int x = l[r] + a[c] - p;
+                        output[(r * 4) + c] = (byte)(x < 0 ? 0 : x > 255 ? 255 : x);
+                    }
+                }
+
+                break;
+            }
+
+            case Vp8SubMode.Ve:
+            {
+                // All 4 rows = smoothed top row. avg3p(A + c) = avg3(A[c-1], A[c], A[c+1]); A[-1] = P.
+                Span<int> top = stackalloc int[4];
+                top[0] = Avg3(p, a[0], a[1]);
+                top[1] = Avg3(a[0], a[1], a[2]);
+                top[2] = Avg3(a[1], a[2], a[3]);
+                top[3] = Avg3(a[2], a[3], a[4]);
+                for (int r = 0; r < 4; r++)
+                {
+                    for (int c = 0; c < 4; c++)
+                    {
+                        output[(r * 4) + c] = (byte)top[c];
+                    }
+                }
+
+                break;
+            }
+
+            case Vp8SubMode.He:
+            {
+                // All 4 columns = smoothed left column; bottom row uses avg3(L[2],L[3],L[3]).
+                int r0 = Avg3(p, l[0], l[1]);
+                int r1 = Avg3(l[0], l[1], l[2]);
+                int r2 = Avg3(l[1], l[2], l[3]);
+                int r3 = Avg3(l[2], l[3], l[3]);
+                Span<int> rows = stackalloc int[4] { r0, r1, r2, r3 };
+                for (int r = 0; r < 4; r++)
+                {
+                    for (int c = 0; c < 4; c++)
+                    {
+                        output[(r * 4) + c] = (byte)rows[r];
+                    }
+                }
+
+                break;
+            }
+
+            case Vp8SubMode.Ld:
+            {
+                output[0] = (byte)Avg3(a[0], a[1], a[2]);                 // B[0][0]
+                byte b01 = (byte)Avg3(a[1], a[2], a[3]);
+                output[1] = b01; output[4] = b01;                        // B[0][1]=B[1][0]
+                byte b02 = (byte)Avg3(a[2], a[3], a[4]);
+                output[2] = b02; output[5] = b02; output[8] = b02;       // B[0][2]=B[1][1]=B[2][0]
+                byte b03 = (byte)Avg3(a[3], a[4], a[5]);
+                output[3] = b03; output[6] = b03; output[9] = b03; output[12] = b03;
+                byte b13 = (byte)Avg3(a[4], a[5], a[6]);
+                output[7] = b13; output[10] = b13; output[13] = b13;
+                byte b23 = (byte)Avg3(a[5], a[6], a[7]);
+                output[11] = b23; output[14] = b23;
+                output[15] = (byte)Avg3(a[6], a[7], a[7]);               // A[8] does not exist
+                break;
+            }
+
+            case Vp8SubMode.Rd:
+            {
+                byte b30 = (byte)Avg3(e[0], e[1], e[2]);
+                output[12] = b30;
+                byte b31 = (byte)Avg3(e[1], e[2], e[3]);
+                output[13] = b31; output[8] = b31;
+                byte b32 = (byte)Avg3(e[2], e[3], e[4]);
+                output[14] = b32; output[9] = b32; output[4] = b32;
+                byte b33 = (byte)Avg3(e[3], e[4], e[5]);
+                output[15] = b33; output[10] = b33; output[5] = b33; output[0] = b33;
+                byte b23 = (byte)Avg3(e[4], e[5], e[6]);
+                output[11] = b23; output[6] = b23; output[1] = b23;
+                byte b13 = (byte)Avg3(e[5], e[6], e[7]);
+                output[7] = b13; output[2] = b13;
+                output[3] = (byte)Avg3(e[6], e[7], e[8]);
+                break;
+            }
+
+            case Vp8SubMode.Vr:
+            {
+                output[12] = (byte)Avg3(e[1], e[2], e[3]);               // B[3][0]
+                output[8] = (byte)Avg3(e[2], e[3], e[4]);                // B[2][0]
+                byte b31 = (byte)Avg3(e[3], e[4], e[5]);
+                output[13] = b31; output[4] = b31;                       // B[3][1]=B[1][0]
+                byte b21 = (byte)Avg2(e[4], e[5]);
+                output[9] = b21; output[0] = b21;                        // B[2][1]=B[0][0]
+                byte b32 = (byte)Avg3(e[4], e[5], e[6]);
+                output[14] = b32; output[5] = b32;                       // B[3][2]=B[1][1]
+                byte b22 = (byte)Avg2(e[5], e[6]);
+                output[10] = b22; output[1] = b22;                       // B[2][2]=B[0][1]
+                byte b33 = (byte)Avg3(e[5], e[6], e[7]);
+                output[15] = b33; output[6] = b33;                       // B[3][3]=B[1][2]
+                byte b23 = (byte)Avg2(e[6], e[7]);
+                output[11] = b23; output[2] = b23;                       // B[2][3]=B[0][2]
+                output[7] = (byte)Avg3(e[6], e[7], e[8]);                // B[1][3]
+                output[3] = (byte)Avg2(e[7], e[8]);                      // B[0][3]
+                break;
+            }
+
+            case Vp8SubMode.Vl:
+            {
+                output[0] = (byte)Avg2(a[0], a[1]);                      // B[0][0]
+                output[4] = (byte)Avg3(a[0], a[1], a[2]);                // B[1][0]
+                byte b20 = (byte)Avg2(a[1], a[2]);
+                output[8] = b20; output[1] = b20;                        // B[2][0]=B[0][1]
+                byte b11 = (byte)Avg3(a[1], a[2], a[3]);
+                output[5] = b11; output[12] = b11;                       // B[1][1]=B[3][0]
+                byte b21 = (byte)Avg2(a[2], a[3]);
+                output[9] = b21; output[2] = b21;                        // B[2][1]=B[0][2]
+                byte b31 = (byte)Avg3(a[2], a[3], a[4]);
+                output[13] = b31; output[6] = b31;                       // B[3][1]=B[1][2]
+                byte b22 = (byte)Avg2(a[3], a[4]);
+                output[10] = b22; output[3] = b22;                       // B[2][2]=B[0][3]
+                byte b32 = (byte)Avg3(a[3], a[4], a[5]);
+                output[14] = b32; output[7] = b32;                       // B[3][2]=B[1][3]
+                output[11] = (byte)Avg3(a[4], a[5], a[6]);               // B[2][3]
+                output[15] = (byte)Avg3(a[5], a[6], a[7]);               // B[3][3]
+                break;
+            }
+
+            case Vp8SubMode.Hd:
+            {
+                output[12] = (byte)Avg2(e[0], e[1]);                     // B[3][0]
+                output[13] = (byte)Avg3(e[0], e[1], e[2]);               // B[3][1]
+                byte b20 = (byte)Avg2(e[1], e[2]);
+                output[8] = b20; output[14] = b20;                       // B[2][0]=B[3][2]
+                byte b21 = (byte)Avg3(e[1], e[2], e[3]);
+                output[9] = b21; output[15] = b21;                       // B[2][1]=B[3][3]
+                byte b22 = (byte)Avg2(e[2], e[3]);
+                output[10] = b22; output[4] = b22;                       // B[2][2]=B[1][0]
+                byte b23 = (byte)Avg3(e[2], e[3], e[4]);
+                output[11] = b23; output[5] = b23;                       // B[2][3]=B[1][1]
+                byte b12 = (byte)Avg2(e[3], e[4]);
+                output[6] = b12; output[0] = b12;                        // B[1][2]=B[0][0]
+                byte b13 = (byte)Avg3(e[3], e[4], e[5]);
+                output[7] = b13; output[1] = b13;                        // B[1][3]=B[0][1]
+                output[2] = (byte)Avg3(e[4], e[5], e[6]);                // B[0][2]
+                output[3] = (byte)Avg3(e[5], e[6], e[7]);                // B[0][3]
+                break;
+            }
+
+            case Vp8SubMode.Hu:
+            {
+                output[0] = (byte)Avg2(l[0], l[1]);                      // B[0][0]
+                output[1] = (byte)Avg3(l[0], l[1], l[2]);                // B[0][1]
+                byte b02 = (byte)Avg2(l[1], l[2]);
+                output[2] = b02; output[4] = b02;                        // B[0][2]=B[1][0]
+                byte b03 = (byte)Avg3(l[1], l[2], l[3]);
+                output[3] = b03; output[5] = b03;                        // B[0][3]=B[1][1]
+                byte b12 = (byte)Avg2(l[2], l[3]);
+                output[6] = b12; output[8] = b12;                        // B[1][2]=B[2][0]
+                byte b13 = (byte)Avg3(l[2], l[3], l[3]);
+                output[7] = b13; output[9] = b13;                        // B[1][3]=B[2][1]
+                byte lb = (byte)l[3];
+                output[10] = lb; output[11] = lb; output[12] = lb; output[13] = lb; output[14] = lb; output[15] = lb;
+                break;
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown sub-block mode.");
+        }
+    }
+
     private static int DcValue(int size, ReadOnlySpan<byte> above, ReadOnlySpan<byte> left, bool hasAbove, bool hasLeft)
     {
         int shift = size == 16 ? 4 : 3; // log2(size)

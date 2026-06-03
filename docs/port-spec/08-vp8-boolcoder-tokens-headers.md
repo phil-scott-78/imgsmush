@@ -20,7 +20,7 @@ This document specifies the entropy and framing layer of the VP8 lossy keyframe 
 
 It does **not** re-specify the transforms (`Vp8Transform`), intra prediction (`Vp8Predict`), quantizer step tables (`Vp8Quant`), or color conversion (`Vp8Color`); those are cited where the orchestration calls them, with file/line pointers.
 
-**v1 scope of `Vp8Encoder`** (stated verbatim in its file header): whole-block intra modes only (no per-subblock B_PRED), a single segment, the in-loop deblocking filter signalled but with all defaults, default token probabilities (no per-frame update), one DCT partition, and no per-macroblock skip flag.
+**Mode decision and scope of `Vp8Encoder`.** Each macroblock makes a **rate-distortion** choice (§6.4) between the four whole-block intra modes (DC/V/H/TM, with the luma DC hoisted into a Y2 WHT block) and **B_PRED** — 16 independent 4×4 sub-block intra modes (§4.9), which carry no Y2 and code their luma DC in-band (plane 3). The chosen mode's coefficients are then **rate-distortion-optimized (trellis) quantized** (§6.5), and the frame is split into up to **four activity-based segments** with per-segment quantizers (§6.6). The quality→quantizer map is **calibrated to libwebp** (§10). The remaining simplifications are: the in-loop deblocking filter signalled but with all defaults, default token probabilities (no per-frame update), one DCT partition, and no per-macroblock skip flag.
 
 ---
 
@@ -70,11 +70,22 @@ internal static class Vp8Tokens
     internal static ReadOnlySpan<byte>  KfYModeProb { get; }
     internal static ReadOnlySpan<sbyte> KfUvModeTree { get; }     // §16.1
     internal static ReadOnlySpan<byte>  KfUvModeProb { get; }
+    internal const  int NumBModes = 10;
+    internal static ReadOnlySpan<sbyte> BModeTree { get; }        // §11.2 sub-block tree
+    internal static ReadOnlySpan<byte>  KfBModeProb { get; }      // §11.4 [10][10][9]
 
     internal static int  ClassifyToken(int magnitude);
     internal static void WriteCoeffToken(Vp8BoolEncoder bc, ReadOnlySpan<byte> probs, int token, bool skipEob);
     internal static void WriteYMode(Vp8BoolEncoder bc, int mode);
     internal static void WriteUvMode(Vp8BoolEncoder bc, int mode);
+    internal static void WriteBMode(Vp8BoolEncoder bc, int aboveMode, int leftMode, int mode);
+
+    // Rate-distortion cost estimates (bits); never affect the bitstream (§6.4).
+    internal static double BoolCost(int prob, int bit);
+    internal static double CoeffTokenCost(ReadOnlySpan<byte> probs, int token, bool skipEob);
+    internal static double YModeCost(int mode);
+    internal static double UvModeCost(int mode);
+    internal static double BModeCost(int aboveMode, int leftMode, int mode);
 }
 ```
 
@@ -378,7 +389,26 @@ internal static ReadOnlySpan<sbyte> KfUvModeTree => [0, 2, -1, 4, -2, -3];
 internal static ReadOnlySpan<byte>  KfUvModeProb => [142, 114, 183];
 ```
 
-`WriteYMode`/`WriteUvMode` walk the precomputed path with these probabilities. Luma modes are indexed `0..4` (DC, V, H, TM, B_PRED), chroma `0..3` (DC, V, H, TM); note `KfYModeTree`'s `-4` leaf is B_PRED, which v1 never selects (it only searches modes 0..3, §7.3), but the tree and probabilities are transcribed in full for fidelity.
+`WriteYMode`/`WriteUvMode` walk the precomputed path with these probabilities. Luma modes are indexed `0..4` (DC, V, H, TM, B_PRED), chroma `0..3` (DC, V, H, TM). `KfYModeTree`'s `-4` leaf is **B_PRED**, selected by the per-macroblock rate-distortion decision (§6.4) when the 16 sub-block modes beat the best whole-block mode; the sub-block modes themselves are coded with the tree and table in §4.9.
+
+### 4.9 The B_PRED sub-block mode tree and `kf_bmode_prob` (RFC §11.2, §11.4)
+
+When a macroblock uses B_PRED, each of its 16 luma 4×4 sub-blocks carries one of **ten** sub-block intra modes (RFC §11.2): `B_DC_PRED`(0), `B_TM_PRED`(1), `B_VE_PRED`(2), `B_HE_PRED`(3), `B_LD_PRED`(4), `B_RD_PRED`(5), `B_VR_PRED`(6), `B_VL_PRED`(7), `B_HD_PRED`(8), `B_HU_PRED`(9). The first four mirror the whole-block modes; the last six are diagonal modes unique to sub-blocks. The prediction math is specified in Spec 07; this spec owns their coding.
+
+```csharp
+internal static ReadOnlySpan<sbyte> BModeTree =>
+    [0, 2, -1, 4, -2, 6, 8, 12, -3, 10, -5, -6, -4, 14, -7, 16, -8, -9];
+```
+
+The probability used to code a sub-block mode is **context-dependent** on the already-coded modes of the sub-blocks **above** and **to the left** (RFC §11.3). `kf_bmode_prob` is therefore a `[10 above][10 left][9 node]` array (900 bytes), flattened as `(above*10 + left)*9 + node` and transcribed verbatim from RFC §11.4 (**Sum = 77557**, verified element-by-element against the RFC). `WriteBMode(bc, aboveMode, leftMode, mode)` selects the 9-entry slice for `(aboveMode, leftMode)` and walks `BModeTree`.
+
+Context management (RFC §11.3), maintained in `Vp8Encoder`:
+
+- The left of sub-blocks 0/4/8/12 is the right column (3/7/11/15) of the macroblock to the left; the above of sub-blocks 0/1/2/3 is the bottom row (12/13/14/15) of the macroblock above. `_aboveBMode` (4 entries per macroblock column, frame-wide) and `_leftBMode` (4 entries, reset each macroblock row) hold these.
+- Absent neighbours (frame edges) take **`B_DC_PRED` = 0**, which the zero-initialised arrays already provide.
+- A whole-block (non-B_PRED) macroblock contributes a single **derived** sub-block mode to its neighbours' context: `DC_PRED→B_DC_PRED`, `V_PRED→B_VE_PRED`, `H_PRED→B_HE_PRED`, `TM_PRED→B_TM_PRED`.
+
+Because the table feeds the arithmetic coder, **any** wrong byte (or wrong context) desynchronises the decoder, so the round-trip decode (§12) validates it end-to-end; the checksum is a fast standalone guard.
 
 ---
 
@@ -404,7 +434,7 @@ The first table axis is the *plane* (block type), and the implementation uses th
 | 0 | Luma AC (the 16 luma sub-blocks, DC excluded — it lives in Y2) | index 1 |
 | **1** | **Y2** (the Walsh–Hadamard block of the 16 luma DC values) | index 0 |
 | 2 | Chroma (U and V sub-blocks) | index 0 |
-| 3 | Luma with DC present (B_PRED case) | (unused in v1) |
+| 3 | Luma with DC present — **B_PRED sub-blocks** (no Y2) | index 0 |
 
 > **The Y2 = plane 1 convention is the load-bearing detail of the residual loop.** The Y2 block is coded *first* in each macroblock (§6.2) using `plane: 1`; the 16 luma AC blocks use `plane: 0` and start at coefficient index 1 because their DC was hoisted into Y2.
 
@@ -471,7 +501,9 @@ private void CodeResiduals(int mbX, ReadOnlySpan<int> y2Levels, ReadOnlySpan<int
 }
 ```
 
-Coding order within a macroblock: **Y2 (plane 1, firstCoeff 0) → 16 luma AC blocks (plane 0, firstCoeff 1, raster order) → 4 U blocks (plane 2, firstCoeff 0) → 4 V blocks (plane 2, firstCoeff 0)**. The context for each block is `above + left` (range 0..2), used directly as the third probability-table axis. After coding, the block's nz result writes back into both the `above[column]` and `left[row]` slots.
+This is the **whole-block** (16×16 mode) path. Coding order within such a macroblock: **Y2 (plane 1, firstCoeff 0) → 16 luma AC blocks (plane 0, firstCoeff 1, raster order) → 4 U blocks (plane 2, firstCoeff 0) → 4 V blocks (plane 2, firstCoeff 0)**. The context for each block is `above + left` (range 0..2), used directly as the third probability-table axis. After coding, the block's nz result writes back into both the `above[column]` and `left[row]` slots.
+
+**B_PRED macroblocks use a different residual path** (`CodeResidualsBPred`): there is **no Y2 block**, so the 16 luma sub-blocks are coded with **plane 3, firstCoeff 0** (DC in-band), in raster order, sharing the same `_aboveY`/`_leftY` nz context as plane-0 luma (it is the same "Y" plane for context purposes). Chroma is coded identically to the whole-block path. Critically, because there is no Y2 block, the Y2 nz context is **left untouched** — `_aboveY2[mbX]`/`_leftY2` retain the value from the most recent macroblock in that column/row that *did* have a Y2 block (RFC §13.3). A B_PRED macroblock that wrongly cleared or set the Y2 context would desync the next whole-block macroblock's Y2 token.
 
 Chroma uses the same pattern with 2x2 sub-blocks:
 
@@ -563,6 +595,42 @@ Step-by-step:
 
 The **context transition** `curCtx ∈ {0 (zero), 1 (±1), 2 (>1)}` is the within-block context update from RFC §13.3, distinct from the initial inter-block `ctx` that seeds it.
 
+### 6.4 Rate-distortion mode decision
+
+The mode chosen for each macroblock is an **encoder decision** — any valid mode produces a decodable stream — so the encoder is free to optimise it. `Vp8Encoder` minimises a rate-distortion cost **`D + λ·R`**:
+
+- **D** is the sum of squared error between the source and the *actual reconstruction* (predict → forward transform → quantize → dequantize → inverse transform → clamp), not merely the prediction error. This captures how well each mode's residual survives quantization.
+- **R** is the estimated coding cost in bits: mode-signalling cost plus the residual token cost. The rate estimate reuses the real probabilities via `Vp8Tokens.CoeffTokenCost`/`YModeCost`/`UvModeCost`/`BModeCost`, where `BoolCost(prob, bit) = −log₂(p/256)`. `BlockTokenCost` mirrors `CodeBlock` exactly but accumulates cost instead of writing (the two must stay in sync); it uses the macroblock's seeding nz context, which is sufficient for selection while the *coded* bits remain exact.
+- **λ** = `RdLambdaScale · step²` with `RdLambdaScale = 0.02` and `step` the relevant AC quantizer. λ grows with the quantizer so a bit of rate is weighted more when coefficients are coarse. The constant was tuned by a quality/size sweep: pure distortion (λ = 0) wastes ≈15–30 % of the bitrate for < 0.25 dB, while any λ in `[0.01, 0.05]` sits in a flat optimum.
+
+Per macroblock the encoder evaluates two candidates and keeps the lower-cost one:
+
+1. **Best whole-block 16×16 mode** (`BestLumaModeRd`): the lowest-cost of DC/V/H/TM, including the Y2 path.
+2. **B_PRED** (`BestBPredRd`): the 16 sub-blocks are processed in raster order; each picks the lowest-cost of the ten 4×4 modes (cost includes its `BModeCost` under the running above/left mode context) and is **reconstructed immediately**, because a sub-block predicts from the *reconstructed* pixels of its already-coded neighbours — including sub-blocks within the same macroblock (the serial intra-MB dependency). The above-and-right prediction pixels for right-edge sub-blocks follow RFC §12.3 (the macroblock's `(-1,16..19)`, replicated from `(-1,15)` for the rightmost macroblock, 127 on the top row).
+
+Chroma picks one mode for U+V by the same `D + λ·R` rule, independently of the luma mode. Because the decoder reconstructs from the same neighbours, the chosen mode's reconstruction is committed to the reconstruction planes before the next macroblock so prediction stays decoder-exact.
+
+The mode decisions use plain round-to-nearest quantization (fast, and a fair basis for comparing 16×16 vs B_PRED); the **chosen** mode's coefficients are then trellis-refined (§6.5) and the block is reconstructed from those refined levels — so the coded levels and the committed reconstruction always agree.
+
+### 6.5 Rate-distortion (trellis) quantization
+
+Quantization is an **encoder choice** — the decoder dequantizes whatever levels it is given, so *any* integer levels are valid and there is no bitstream-format implication. `TrellisRefine` improves on round-to-nearest by minimising the per-block cost **`D_coeff + λ·R`**, where `D_coeff` is the coefficient-domain squared error `Σ(c_i − level_i·step_i)²` and `R` is the exact token cost (`BlockTokenCost`, the same estimator §6.4 uses). It is a greedy descent over the coefficients (highest scan position first): for each non-zero coefficient it tries reducing the magnitude by one and zeroing it, accepting any move that lowers the cost, iterating to convergence. Every accepted move strictly lowers the estimate, so the result is never worse than round-to-nearest. Reducing a coefficient toward zero both saves token bits and can pull the end-of-block earlier (eliminating the tokens for an entire trailing run); zeroing also changes the next coefficient's non-zero context.
+
+`λ = TrellisLambdaScale · acStep²` with `TrellisLambdaScale = 0.01`. Because `D_coeff` lives in the *scaled* forward-DCT domain (the forward transform multiplies up), this scale is much smaller than the pixel-domain mode λ. It was tuned black-box against cwebp: 0.01 sits at the knee of the rate-distortion curve — it trims roughly 10–18 % of the midrange bitrate at unchanged PSNR, with SSIM matching cwebp's; larger values keep shrinking the file but start degrading SSIM faster per byte saved. Trellis is applied to the chosen 16×16 mode's blocks, each chosen B_PRED sub-block (inside the serial loop, so the next sub-block predicts from the refined reconstruction), and both chroma planes.
+
+### 6.6 Segmentation (RFC §9.3, §10)
+
+VP8 allows up to four **segments**, each with its own quantizer, plus a per-macroblock map assigning each MB to a segment. `Vp8Encoder` uses this to spend bits where they matter. The bitstream format is normative (header in §7.2, per-MB `segment_id` in §7.3); the *analysis* — which MB goes in which segment and each segment's quantizer — is an encoder choice, designed here from first principles and tuned black-box.
+
+`AnalyzeSegments` runs once before coding:
+
+1. **Activity.** Each macroblock's luma 16×16 variance is computed.
+2. **Assignment.** MBs are split into four segments by activity quartile (0 = smoothest … 3 = busiest). Segmentation is disabled (single base quantizer, no `segment_id` coded) when there are fewer than four macroblocks or the activity spread is degenerate.
+3. **Per-segment quantizer.** Quantization is coarsened on busier segments (where it is perceptually masked) and left at the base on the smoothest, which trims bitrate at a small perceptual cost — the size lever segmentation provides. The spread scales with the base quantizer (a fixed delta would drive the finest segment to qindex 0 at high quality), giving per-segment qindices `base + {0, s/3, 2s/3, s}`.
+4. **Segment-map probabilities.** The three `mb_segment_tree_probs` are derived from the actual segment distribution for coding efficiency.
+
+Per macroblock, `_qCur` is set to the segment's quantizer and used by the whole predict/transform/quantize/trellis/reconstruct chain. The chosen base index, mode, and segmentation are all encoder choices, so this redistributes bits along the encoder's own rate-distortion curve; it does not change what a conforming decoder reconstructs.
+
 ---
 
 ## 7. Keyframe Frame Header (RFC §9, §19.2)
@@ -585,7 +653,8 @@ The keyframe header fields are written in this exact order (RFC §9.x; the field
 ```csharp
 _header.WriteFlag(false); // color_space = 0
 _header.WriteFlag(false); // clamping_type = 0
-_header.WriteFlag(false); // segmentation_enabled = 0
+_header.WriteFlag(_useSegmentation); // segmentation_enabled
+if (_useSegmentation) WriteSegmentationHeader(); // update_segmentation() — see below
 _header.WriteFlag(false); // filter_type = 0 (normal loop filter)
 _header.WriteLiteral((uint)_filterLevel, 6); // loop_filter_level
 _header.WriteLiteral(0, 3); // sharpness_level = 0
@@ -616,7 +685,8 @@ Field-by-field reference:
 |---|---|---|---|---|
 | 1 | `color_space` | `L(1)` | 0 (YUV) | §9.2 |
 | 2 | `clamping_type` | `L(1)` | 0 (clamp required) | §9.2 |
-| 3 | `segmentation_enabled` | `L(1)` | 0 | §9.3, §10 |
+| 3 | `segmentation_enabled` | `L(1)` | `_useSegmentation` | §9.3, §10 |
+| 3a | `update_segmentation()` | (see below) | present iff enabled | §9.3 |
 | 4 | `filter_type` | `L(1)` | 0 (normal loop filter) | §9.4, §15 |
 | 5 | `loop_filter_level` | `L(6)` | `_filterLevel` (0..63) | §9.4 |
 | 6 | `sharpness_level` | `L(3)` | 0 | §9.4 |
@@ -629,23 +699,37 @@ Field-by-field reference:
 | 17 | `mb_no_skip_coeff` | `L(1)` | 0 | §9.10, §11.1 |
 
 Notes:
+- **Field 3a — `update_segmentation()`** (RFC §9.3 / §19.2), written by `WriteSegmentationHeader` when segmentation is enabled, in this exact order: `update_mb_segmentation_map = 1` `L(1)`; `update_segment_feature_data = 1` `L(1)`; `segment_feature_mode = 1` `L(1)` (**absolute**); then 4× per-segment quantizer (`L(1)` present-flag = 1, then `L(7)` value + `L(1)` sign); then 4× per-segment loop-filter present-flag = 0; then 3× `mb_segment_tree_probs` (`L(1)` update-flag = 1, then `L(8)` prob). Absolute mode is used because it matches libwebp's output, which the ImageSharp test oracle decodes; delta mode is equally RFC-valid (`dwebp` accepts both) but ImageSharp mis-decodes it.
 - Field 16 is **not** a literal run: each of the 1056 update flags is a *boolean* coded against its own probability `CoeffUpdateProbs[i]`. Coding 0 ("no update") still advances the arithmetic coder by the amount that probability dictates, which the decoder mirrors. This is why `CoeffUpdateProbs` must be byte-exact even though no probability is ever actually updated.
-- The quant deltas (fields 10–14) are *present* flags; coding 0 means "delta absent", so the per-block-type quantizers are derived purely from `y_ac_qi` (single segment) — see `Vp8Quant.ForBaseIndex` in `Vp8Quant.cs`.
-- `mb_no_skip_coeff = 0` means no per-MB skip flag is coded, so every macroblock codes a full residual (matching v1's no-skip scope).
+- The quant deltas (fields 10–14) are *present* flags; coding 0 means "delta absent", so the per-block-type derivation from a segment's base index is the canonical one — see `Vp8Quant.ForBaseIndex` in `Vp8Quant.cs`. Per-segment quantization comes from `update_segmentation()` (field 3a), not these deltas.
+- `mb_no_skip_coeff = 0` means no per-MB skip flag is coded, so every macroblock codes a full residual.
 
 The keyframe-only fields (`color_space`, `clamping_type`, and the absence of inter-frame reference/probability-update fields) follow RFC §19.2's "if (key_frame)" branch.
 
 ### 7.3 Mode coding placement
 
-After computing each macroblock, `EncodeMacroblock` writes its luma and chroma modes into the **header** partition and its residuals into the **token** partition:
+After computing each macroblock, `EncodeMacroblock` writes its modes into the **header** partition and its residuals into the **token** partition. The macroblock header order is **`segment_id` (if segmentation) → Y mode → (sub-block modes, only if B_PRED) → chroma mode** (RFC §11.2, §19.3): `segment_id` is the first field, coded via the segment tree with `_segTreeProbs` before any mode (it selects the macroblock's quantizer, so `_qCur` is actually set even earlier, at the top of `EncodeMacroblock`, before the mode decision).
 
 ```csharp
-Vp8Tokens.WriteYMode(_header, yMode);
-Vp8Tokens.WriteUvMode(_header, uvMode);
-CodeResiduals(mbX, y2Levels, yAcLevels, uLevels, vLevels);
+if (_useSegmentation)
+    Vp8Tokens.WriteSegmentId(_header, segId, _segTreeProbs); // first field of the MB header
+
+if (useBPred)
+{
+    Vp8Tokens.WriteYMode(_header, BPredYMode);  // the -4 leaf
+    WriteSubBlockModes(mbX, subModes);          // 16x WriteBMode, raster order, context-coded
+    Vp8Tokens.WriteUvMode(_header, uvMode);
+    CodeResidualsBPred(mbX, bLevels, uLevels, vLevels);   // plane-3 luma, no Y2
+}
+else
+{
+    Vp8Tokens.WriteYMode(_header, yMode);       // DC/V/H/TM
+    Vp8Tokens.WriteUvMode(_header, uvMode);
+    CodeResiduals(mbX, y2Levels, yAcLevels, uLevels, vLevels); // Y2 + plane-0 luma
+}
 ```
 
-So the first partition's byte layout is: `[frame header][MB(0,0) modes][MB(1,0) modes]...` in raster macroblock order, and the token partition is the parallel stream of residuals. The decoder reads modes and tokens from the two partitions in lockstep.
+So the first partition's byte layout is `[frame header][MB(0,0) modes][MB(1,0) modes]…` in raster macroblock order, and the token partition is the parallel stream of residuals. The decoder reads modes and tokens from the two partitions in lockstep, reading the 16 sub-block modes exactly when the Y mode it just decoded is B_PRED. After coding, the macroblock's sub-block mode context is updated (§4.9) for both partitions' future macroblocks — the bottom row into `_aboveBMode`, the right column into `_leftBMode` (or the derived constant mode for a whole-block macroblock).
 
 ---
 
@@ -712,7 +796,8 @@ private byte[] Assemble(int width, int height)
         | (1u << 4)                     // show_frame = 1
         | ((uint)firstPartSize << 5);   // first partition size (19 bits)
 
-    int total = 3 + 7 + _header.Length + _tokens.Length;
+    int payload = 3 + 7 + _header.Length + _tokens.Length;
+    int total = (payload & 1) == 1 ? payload + 1 : payload; // even-length VP8, matching libwebp
     var result = new byte[total];
     result[0] = (byte)(tag & 0xFF);
     result[1] = (byte)((tag >> 8) & 0xFF);
@@ -766,7 +851,9 @@ The start code `9D 01 2A` is the mandatory keyframe sync marker. The width/heigh
 [10+N..] token partition  (_tokens.WrittenBytes), N = firstPartSize
 ```
 
-Total length is `3 + 7 + header.Length + tokens.Length` (`3` tag + `7` start-code/dimensions). This bare bitstream is the payload `WebpContainerWriter.EncodeLossy` writes into a `VP8 ` chunk.
+Total length is `3 + 7 + header.Length + tokens.Length`, **rounded up to an even number** (`3` tag + `7` start-code/dimensions + the two partitions, plus at most one trailing `0x00`). This bare bitstream is the payload `WebpContainerWriter.EncodeLossy` writes into a `VP8 ` chunk.
+
+> **Even-length VP8, matching libwebp.** `cwebp` emits an even-sized VP8 frame for *every* input — verified across all qualities, opaque and alpha alike (parsed with `webpinfo`). The encoder matches this: when the payload is odd it appends a single `0x00`, which lands past the last token in the final DCT partition and is ignored by conforming decoders (the partition's extent is driven by the macroblock count, not by reaching the physical end — `dwebp` confirms). This is also a robustness measure: in the extended container layout (`VP8X` + `ALPH` + `VP8 `, for images with alpha) an odd-sized `VP8 ` chunk leaves a RIFF pad byte that some decoders (e.g. ImageSharp 2.1.x) fail to skip, mis-reading it as the next chunk's FourCC. An even-length VP8 frame avoids the pad entirely, so the extended-format file parses everywhere.
 
 ---
 
@@ -775,21 +862,41 @@ Total length is `3 + 7 + header.Length + tokens.Length` (`3` tag + `7` start-cod
 The end-to-end keyframe flow inside `EncodeMacroblock`, for situating the entropy layer. Detailed math lives in the sibling files cited.
 
 1. **Color** — `Vp8Color.FromRgba` (`Vp8Color.cs`) converts RGBA to a padded YCbCr 4:2:0 `Vp8YuvImage`, edge-replicating partial macroblocks.
-2. **Predict** — `BestMode`/`BestChromaMode` pick the SSE-minimizing whole-block intra mode among DC/V/H/TM (modes 0..3); `BuildPrediction` calls `Vp8Predict.Predict` (`Vp8Predict.cs`) reading the bordered reconstruction planes (top border 127, left border 129).
-3. **Transform** — `Vp8Transform.ForwardDct` per 4x4 sub-block; the 16 luma DCs go through `ForwardWht` to form the Y2 block (`Vp8Transform.cs`).
-4. **Quantize** — `Vp8Quant.Quantize` with the per-block-type steps from `Vp8Quant.ForBaseIndex(qIndex)` (`Vp8Quant.cs`).
-5. **Reconstruct** — `Vp8Quant.Dequantize` → `InverseWht`/`InverseDct` → `StoreReconstruction`, producing the exact pixels the decoder will, so the next block predicts from decoder-correct neighbours.
+2. **Predict + mode decision** — a rate-distortion choice (§6.4) between the best whole-block mode (`BestLumaModeRd`, DC/V/H/TM) and B_PRED (`BestBPredRd`, 16 × 4×4 sub-block modes); `BestChromaModeRd` picks the chroma mode. `BuildPrediction` / `Vp8Predict.Predict` serve the whole-block modes and `Vp8Predict.PredictSubBlock` the 4×4 modes (`Vp8Predict.cs`), reading the bordered reconstruction planes (top border 127, left border 129).
+3. **Transform** — `Vp8Transform.ForwardDct` per 4x4 sub-block; for whole-block modes the 16 luma DCs go through `ForwardWht` to form the Y2 block, and for B_PRED each sub-block keeps its own DC (no Y2) (`Vp8Transform.cs`).
+4. **Quantize** — `Vp8Quant.Quantize` with the per-block-type steps from `Vp8Quant.ForBaseIndex(qIndex)` (`Vp8Quant.cs`); B_PRED luma DC uses the `Y1Dc` step, AC uses `Y1Ac`.
+5. **Reconstruct** — `Vp8Quant.Dequantize` → `InverseWht`/`InverseDct` → reconstruction, producing the exact pixels the decoder will, so the next block (and the next sub-block, for B_PRED) predicts from decoder-correct neighbours.
 6. **Entropy** — modes to `_header`, residuals to `_tokens` (this spec).
 
-`QualityToQIndex` maps quality 0..100 to base qindex 0..127:
+`QualityToQIndex` maps quality 0..100 to base qindex 0..127, **calibrated to libwebp**:
 
 ```csharp
 internal static int QualityToQIndex(int quality)
 {
-    int q = Math.Clamp(quality, 0, 100);
-    return Math.Clamp((int)Math.Round((100 - q) * 1.27), 0, 127);
+    double c = Math.Clamp(quality, 0, 100) / 100.0;
+    double linearC = c < 0.75 ? c * (2.0 / 3.0) : (2.0 * c) - 1.0;
+    double compression = Math.Pow(linearC, 1.0 / 3.0);
+    return Math.Clamp((int)(127.0 * (1.0 - compression)), 0, 127);
 }
 ```
+
+The base quantizer index is an **encoder choice** (the decoder only consumes the
+resulting step sizes), so the mapping is a quality decision, not a correctness
+requirement. It is calibrated against libwebp used **as a black-box oracle**: encode a
+fixed image set with `cwebp -q N -segments 1 -sns 0` (single segment, no spatial-noise
+shaping) and read back the `Base Q` (`y_ac_qi`) the reference wrote with
+`webpinfo -bitstream_info`. Under those flags cwebp's base index is **content-independent**
+— a pure function of `-q` — and the two-segment power law above reproduces it **exactly for
+every quality 0..100**. The breakpoint at `quality = 0.75` switches from a gentle `2/3`
+slope to a steeper `2c − 1`, then a cube-root curve compresses the result onto `[0, 127]`.
+
+The earlier linear approximation (`round((100 − q) · 1.27)`) over-quantized by ≈26 index
+points through the midrange — at quality 50 it picked base index 64 versus the calibrated
+38 — so decoded fidelity sat well below the reference at matched quality. After calibration,
+an `ImgSmush` round-trip lands within ≈0.2 dB PSNR of `cwebp` at the same `-q`; the residual
+gap is file size (segmentation, rate-distortion mode decision, and B_PRED), not the quality
+scale. `Vp8QualityCalibrationTests` pins the mapping to the measured `Base Q` values so a
+drift trips without needing cwebp on PATH.
 
 ---
 
@@ -803,16 +910,22 @@ internal static int QualityToQIndex(int quality)
 | Token tree representation | Flat `sbyte[]`, leaves `-token`, paths precomputed by DFS | Avoids per-coefficient tree walks; `node >> 1` indexes probs |
 | EOB skip after a zero | Start path at index 1 (node 2) | After a 0 coefficient the next position can't be EOB (RFC §13.3) |
 | Probability tables | `[4][8][3][11]` flattened, with `Sum` checksums (174918 / 268469) | Verbatim from RFC §13.5 / §13.4; checksums catch transcription errors |
-| **Plane convention** | **Y2 = plane 1, luma AC = plane 0 (firstCoeff 1), chroma = plane 2** | RFC §13.3; luma DC is hoisted into the Y2 WHT block |
-| Per-frame prob update | None — code "no update" for all 1056 flags against `CoeffUpdateProbs` | v1 keeps defaults; flags still consume coder state to stay in sync (RFC §9.8) |
+| **Plane convention** | **Y2 = plane 1, luma AC = plane 0 (firstCoeff 1), chroma = plane 2, B_PRED luma = plane 3 (firstCoeff 0)** | RFC §13.3; luma DC hoisted into Y2 for whole-block modes, kept in-band for B_PRED |
+| **Mode decision** | Rate-distortion `D + λ·R` (recon SSE + estimated bits), `λ = 0.02·step²` | Encoder choice (any mode decodes); λ tuned to a flat size/quality optimum (§6.4) |
+| **B_PRED 4×4 intra** | 10 sub-block modes, context-coded with `kf_bmode_prob[10][10][9]` (Sum 77557) | Verbatim RFC §11.2/§11.4/§12.3; selected per-MB by RD vs the best whole-block mode |
+| **quality → qindex** | Calibrated closed form `⌊127·(1 − linear_c^⅓)⌋` | Reproduces cwebp's Base Q exactly for all qualities; black-box-measured (§10) |
+| **Trellis quantization** | Greedy RDOQ on the chosen mode's coefficients, `λ = 0.01·acStep²` | Encoder-only (any levels decode); trims ~10–18% midrange bitrate at unchanged PSNR (§6.5) |
+| **Segmentation** | 4 activity-based segments, **absolute** per-segment quantizers, masking-biased | Format RFC §9.3/§10; assignment a first-principles black-box-tuned encoder choice (§6.6); absolute mode for ImageSharp interop |
+| Per-frame prob update | None — code "no update" for all 1056 flags against `CoeffUpdateProbs` | Keeps defaults; flags still consume coder state to stay in sync (RFC §9.8) |
 | DCT partitions | 1 (`log2_nbr_of_dct_partitions = 0`) | Simplest valid layout (RFC §9.5) |
-| Quant deltas | All 5 delta-present flags = 0 | Single segment; quantizers from `y_ac_qi` only (RFC §9.6) |
+| Quant deltas | All 5 per-block-type delta flags = 0 | Per-type quantizers from each segment's base index via `ForBaseIndex` (RFC §9.6); per-segment q comes from `update_segmentation()` |
 | Skip flag | `mb_no_skip_coeff = 0` | v1 codes every MB's residual (RFC §9.10) |
 | Loop filter | Signalled only; intra prediction uses pre-filter pixels | Decoder applies RFC §15; encoder reconstructs unfiltered for prediction |
 | Filter level | `(qIndex * 3 / 8) - 1`, clamped `[0,63]`, override hook | Stronger filter at higher quant; tunable (RFC §9.4 / §15) |
 | Frame tag | `key_frame=0, version=0, show_frame=1, first_part_size` packed LE | RFC §9.1 / §19.1 |
 | Keyframe start code | `9D 01 2A` + LE16 width + LE16 height | Mandatory sync marker (RFC §9.1) |
 | Two partitions | Header+modes in `_header`, tokens in `_tokens` | Matches VP8's two-stream layout; sizes recorded in tag |
+| VP8 frame length | Padded to even (trailing `0x00` if odd) | Matches libwebp; avoids an odd-chunk RIFF pad some decoders mishandle in the alpha layout (§9.4) |
 
 ---
 
@@ -828,9 +941,20 @@ The output of this layer is verified end-to-end against an independent oracle. T
 
 3. **Decoder-exact reconstruction.** Because intra prediction reads the same reconstructed neighbours the decoder produces (pre-filter), the encoder's internal reconstruction must match the decoder's; PSNR being *stable* across filter levels (via the override hook) exercises that the filter is decoder-only.
 
+4. **B_PRED end-to-end.** A grayscale, high-frequency directional image (where B_PRED is selected for most macroblocks) round-trips above a luma-PSNR floor across full and partial-macroblock dimensions (`Vp8BPredTests`). A wrong `kf_bmode_prob` byte, a wrong sub-block prediction, a wrong above-right/edge rule, or a wrong plane-3/Y2-context handling desynchronises the coder or mismatches the reconstruction — which collapses PSNR. Because B_PRED errors that change *prediction* (not the bitstream) show up as a quantizer-*independent* PSNR floor (constant across qualities), separating luma from chroma PSNR localises them.
+
+5. **Quality calibration regression.** `Vp8QualityCalibrationTests` pins `QualityToQIndex` to the `Base Q` values measured from `cwebp` (no cwebp needed at test time), and `NativeOracleTests` reports the size/PSNR/SSIM differential against `cwebp` at matched quality (opt-in, native job): the calibrated encoder now lands within ≈0.1 dB PSNR of the reference.
+
+6. **Even-length VP8 framing.** `Vp8EvenBitstreamTests` asserts every `Vp8Encoder.Encode` output is even-length and that lossy+alpha files decode in ImageSharp across the qualities that previously produced an odd `VP8 ` chunk (§9.4).
+
+7. **Trellis quantization is lossless to correctness.** Because trellis only chooses different (valid) levels, every lossy round-trip already exercises it; the PSNR floors confirm it never degrades quality below the baseline (§6.5). Its size benefit is reported by the cwebp differential.
+
+8. **Segmentation.** `Vp8SegmentationTests` encodes a mixed smooth/busy image (so several segments and their per-segment quantizers and the per-MB `segment_id` are used) and requires it to round-trip through ImageSharp above a PSNR floor. This catches a segmentation desync — in particular a regression to delta feature mode, which `dwebp` accepts but ImageSharp mis-decodes to ~8 dB (§7.2).
+
 **Transcription guards (no oracle needed):**
 
 - `DefaultCoeffProbs` and `CoeffUpdateProbs` each have a documented byte-sum (174918, 268469); a unit test summing the 1056-byte spans catches any single-byte error.
-- `CoeffTree` / `KfYModeTree` / `KfUvModeTree` are validated indirectly: `BuildPaths` must produce exactly `NumTokens` / 5 / 4 complete root-to-leaf paths, or path lookup throws/null-derefs at coding time.
+- `KfBModeProb` has byte-sum **77557** over its 900 entries (verified element-by-element against RFC §11.4) and all entries are in `[1, 255]` (a 0/256 would break the bool coder).
+- `CoeffTree` / `KfYModeTree` / `KfUvModeTree` / `BModeTree` are validated indirectly: `BuildPaths` must produce exactly `NumTokens` / 5 / 4 / 10 complete root-to-leaf paths, or path lookup throws/null-derefs at coding time.
 
-The combined VP8 lossy + alpha path is part of the 135-test suite; lossless+alpha round-trips exactly and lossy decodes to bounded PSNR, with ImageSharp as the independent oracle.
+The combined VP8 lossy (whole-block + B_PRED) + alpha path is covered by the WebP test suite; lossless+alpha round-trips exactly and lossy decodes to bounded PSNR, with ImageSharp as the hermetic independent oracle and `cwebp`/`dwebp` as the opt-in native differential.
