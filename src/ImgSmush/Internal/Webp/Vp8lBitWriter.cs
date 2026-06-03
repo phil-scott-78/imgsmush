@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room WebP encoder written from the published specs
-// (WebP Lossless Bitstream Specification, WebP Container Spec, RFC 6386). libwebp /
-// dwebp / ImageSharp are black-box oracles only. See LICENSE.
 
 using System.Diagnostics;
 
@@ -59,7 +56,7 @@ internal sealed class Vp8lBitWriter
             return;
         }
 
-        uint masked = numBits == 32 ? bits : bits & ((1u << numBits) - 1u);
+        var masked = numBits == 32 ? bits : bits & ((1u << numBits) - 1u);
         _accumulator |= (ulong)masked << _used;
         _used += numBits;
         while (_used >= 8)
@@ -93,7 +90,7 @@ internal sealed class Vp8lBitWriter
             return;
         }
 
-        int newSize = _out.Length * 2;
+        var newSize = _out.Length * 2;
         if (newSize < needed)
         {
             newSize = needed;

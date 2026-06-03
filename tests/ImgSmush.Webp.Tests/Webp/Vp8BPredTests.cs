@@ -16,10 +16,10 @@ public sealed class Vp8BPredTests
     [Fact]
     public void KfBModeProb_HasExpectedShapeAndChecksum()
     {
-        ReadOnlySpan<byte> t = Vp8Tokens.KfBModeProb;
+        var t = Vp8Tokens.KfBModeProb;
         Assert.Equal(Vp8Tokens.NumBModes * Vp8Tokens.NumBModes * (Vp8Tokens.NumBModes - 1), t.Length); // 10*10*9 = 900
         long sum = 0;
-        foreach (byte b in t)
+        foreach (var b in t)
         {
             sum += b;
         }
@@ -31,7 +31,7 @@ public sealed class Vp8BPredTests
     public void BModeTree_ResolvesAllTenModes()
     {
         // Every probability must be in [1, 255] (a 0 or 256 would break the bool coder).
-        foreach (byte b in Vp8Tokens.KfBModeProb)
+        foreach (var b in Vp8Tokens.KfBModeProb)
         {
             Assert.InRange(b, (byte)1, (byte)255);
         }
@@ -48,7 +48,7 @@ public sealed class Vp8BPredTests
         byte[] left = { 50, 80, 120, 170 };
         Span<byte> outp = stackalloc byte[16];
         Vp8Predict.PredictSubBlock((Vp8Predict.Vp8SubMode)mode, above, aboveLeft: 100, left, outp);
-        foreach (byte v in outp)
+        foreach (var v in outp)
         {
             Assert.InRange(v, (byte)0, (byte)255);
         }
@@ -61,7 +61,7 @@ public sealed class Vp8BPredTests
         byte[] left = { 100, 100, 100, 100 };
         Span<byte> outp = stackalloc byte[16];
         Vp8Predict.PredictSubBlock(Vp8Predict.Vp8SubMode.Dc, above, aboveLeft: 0, left, outp);
-        foreach (byte v in outp)
+        foreach (var v in outp)
         {
             Assert.Equal(100, v); // (4*100 + 4*100 + 4) >> 3 = 100
         }
@@ -74,13 +74,13 @@ public sealed class Vp8BPredTests
         // B_PRED is selected for most blocks. Grayscale keeps chroma flat, so 4:2:0 does not
         // cap PSNR and the RGB round-trip directly reflects B_PRED's luma reconstruction.
         var rgba = new byte[w * h * 4];
-        for (int y = 0; y < h; y++)
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
-                int o = ((y * w) + x) * 4;
-                int v = ((x / 4) + (y / 4)) % 2 == 0 ? 200 : 60;
-                int lum = (x + y) % 12 < 2 ? 255 : v;
+                var o = ((y * w) + x) * 4;
+                var v = ((x / 4) + (y / 4)) % 2 == 0 ? 200 : 60;
+                var lum = (x + y) % 12 < 2 ? 255 : v;
                 rgba[o] = (byte)lum;
                 rgba[o + 1] = (byte)lum;
                 rgba[o + 2] = (byte)lum;
@@ -97,28 +97,28 @@ public sealed class Vp8BPredTests
     [InlineData(33, 17, 80, 25.0)] // partial macroblocks exercise the above-right / edge rules
     public void BPred_RoundTripsThroughImageSharp(int w, int h, int quality, double floor)
     {
-        byte[] rgba = Directional(w, h);
-        byte[] vp8 = Vp8Encoder.Encode(rgba, w, h, quality);
-        byte[] webp = WebpContainerWriter.EncodeLossy(vp8, ReadOnlySpan<byte>.Empty, w, h);
+        var rgba = Directional(w, h);
+        var vp8 = Vp8Encoder.Encode(rgba, w, h, quality);
+        var webp = WebpContainerWriter.EncodeLossy(vp8, ReadOnlySpan<byte>.Empty, w, h);
 
-        using Image<Rgba32> image = Image.Load<Rgba32>(webp);
+        using var image = Image.Load<Rgba32>(webp);
         Assert.Equal(w, image.Width);
         Assert.Equal(h, image.Height);
 
         var decoded = new Rgba32[w * h];
         image.CopyPixelDataTo(decoded);
         long sumSq = 0;
-        for (int i = 0; i < w * h; i++)
+        for (var i = 0; i < w * h; i++)
         {
-            int o = i * 4;
-            int dr = rgba[o] - decoded[i].R;
-            int dg = rgba[o + 1] - decoded[i].G;
-            int db = rgba[o + 2] - decoded[i].B;
+            var o = i * 4;
+            var dr = rgba[o] - decoded[i].R;
+            var dg = rgba[o + 1] - decoded[i].G;
+            var db = rgba[o + 2] - decoded[i].B;
             sumSq += (long)(dr * dr) + (dg * dg) + (db * db);
         }
 
-        double mse = sumSq / (double)(w * h * 3);
-        double psnr = mse <= 0 ? 99 : 10 * Math.Log10(255.0 * 255.0 / mse);
+        var mse = sumSq / (double)(w * h * 3);
+        var psnr = mse <= 0 ? 99 : 10 * Math.Log10(255.0 * 255.0 / mse);
         // A desync (bad table/prediction/plane-3 path) would crater this far below the floor.
         Assert.True(psnr > floor, $"{w}x{h} q{quality}: B_PRED round-trip psnr {psnr:0.0} <= {floor}");
     }

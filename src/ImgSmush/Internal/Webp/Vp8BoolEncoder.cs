@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image codec. The VP8 lossy path is
-// written solely from RFC 6386 (the VP8 Data Format and Decoding Guide) and the
-// WebP specs in docs/port-spec; libwebp / cwebp / dwebp / ImageSharp are used
-// only as black-box verification oracles, never as a source. See LICENSE.
 
 using System.Diagnostics;
 
@@ -32,7 +28,7 @@ namespace ImgSmush.Internal.Webp;
 /// loop detects this (<c>_bottom &amp; 0x8000_0000</c>) and <see cref="AddOneToOutput"/>
 /// ripples the +1 backward through any run of <c>0xFF</c> bytes — ordinary
 /// long-addition carry. RFC 6386 guarantees the ripple never reaches before the
-/// buffer start. See Spec 08 §3.
+/// buffer start.
 /// </para>
 /// </remarks>
 internal sealed class Vp8BoolEncoder
@@ -78,7 +74,7 @@ internal sealed class Vp8BoolEncoder
         Debug.Assert(!_finished, "WriteBool after Finish");
         Debug.Assert(prob is >= 1 and <= 255, "prob must be in [1, 255]");
 
-        uint split = 1u + (((_range - 1u) * (uint)prob) >> 8);
+        var split = 1u + (((_range - 1u) * (uint)prob) >> 8);
         if (bit != 0)
         {
             _bottom += split;
@@ -125,7 +121,7 @@ internal sealed class Vp8BoolEncoder
             throw new ArgumentOutOfRangeException(nameof(numBits), numBits, "numBits must be in [0, 32].");
         }
 
-        for (int i = numBits - 1; i >= 0; i--)
+        for (var i = numBits - 1; i >= 0; i--)
         {
             WriteBool(128, (int)((value >> i) & 1u));
         }
@@ -139,7 +135,7 @@ internal sealed class Vp8BoolEncoder
     /// <param name="magnitudeBits">Bits used for the magnitude, 0..31.</param>
     internal void WriteSignedLiteral(int value, int magnitudeBits)
     {
-        int magnitude = value < 0 ? -value : value;
+        var magnitude = value < 0 ? -value : value;
         WriteLiteral((uint)magnitude, magnitudeBits);
         WriteBool(128, value < 0 ? 1 : 0);
     }
@@ -158,8 +154,8 @@ internal sealed class Vp8BoolEncoder
 
         _finished = true;
 
-        int c = _bitCount;
-        uint v = _bottom;
+        var c = _bitCount;
+        var v = _bottom;
 
         if ((v & (1u << (32 - c))) != 0)
         {
@@ -189,7 +185,7 @@ internal sealed class Vp8BoolEncoder
     /// </summary>
     private void AddOneToOutput()
     {
-        int q = _pos;
+        var q = _pos;
         while (_out[q - 1] == 0xFF)
         {
             _out[q - 1] = 0;
@@ -206,7 +202,7 @@ internal sealed class Vp8BoolEncoder
             return;
         }
 
-        int newSize = _out.Length * 2;
+        var newSize = _out.Length * 2;
         if (newSize < needed)
         {
             newSize = needed;

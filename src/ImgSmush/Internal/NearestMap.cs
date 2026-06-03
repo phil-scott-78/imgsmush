@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 namespace ImgSmush.Internal;
 
 /// <summary>
 /// Nearest-palette-entry lookup. Backed by a Vantage-Point tree for palettes
 /// larger than <see cref="BruteForceThreshold"/>; brute-force linear scan
-/// otherwise. See Spec 04 §2.
+/// otherwise.
 /// </summary>
 /// <remarks>
 /// PERFORMANCE: the tree is built into a flat, struct-of-arrays node pool
@@ -24,14 +21,14 @@ internal sealed class NearestMap
 {
     /// <summary>
     /// Palette size at or below which a linear scan is used instead of a
-    /// VP-tree. Tunable against the oracle.
+    /// VP-tree. Tunable.
     /// </summary>
     public const int BruteForceThreshold = 8;
 
     /// <summary>Sentinel "no child" node id.</summary>
     private const int NoNode = -1;
 
-    /// <summary>VP candidate sample cap for vantage-point selection (Spec 04 §2.5).</summary>
+    /// <summary>VP candidate sample cap for vantage-point selection.</summary>
     private const int VantageCandidateCap = 16;
 
     // --- Palette snapshot (grown, never shrunk; only [0, _count) is live) ---
@@ -69,7 +66,7 @@ internal sealed class NearestMap
     /// <param name="palette">Palette entries in index order.</param>
     public void Rebuild(ReadOnlySpan<FPixel> palette)
     {
-        int n = palette.Length;
+        var n = palette.Length;
         if (_palette.Length < n)
         {
             _palette = new FPixel[n];
@@ -80,7 +77,7 @@ internal sealed class NearestMap
         _nodeCount = 0;
         _rootNode = NoNode;
 
-        // Brute-force fallback for tiny palettes (Spec 04 §2.2): build no tree.
+        // Brute-force fallback for tiny palettes: build no tree.
         if (n <= BruteForceThreshold)
         {
             return;
@@ -102,7 +99,7 @@ internal sealed class NearestMap
             _nodeOuter = new int[n];
         }
 
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             _indices[i] = i;
         }
@@ -128,20 +125,20 @@ internal sealed class NearestMap
             return BruteForce(query);
         }
 
-        int bestIndex = -1;
-        float bestDist = float.PositiveInfinity;
+        var bestIndex = -1;
+        var bestDist = float.PositiveInfinity;
         SearchNode(_rootNode, query, ref bestIndex, ref bestDist);
         return (bestIndex, bestDist);
     }
 
     private (int Index, float DistanceSquared) BruteForce(FPixel query)
     {
-        FPixel[] palette = _palette;
-        int bestIndex = 0;
-        float bestDist = query.Diff(palette[0]);
-        for (int i = 1; i < _count; i++)
+        var palette = _palette;
+        var bestIndex = 0;
+        var bestDist = query.Diff(palette[0]);
+        for (var i = 1; i < _count; i++)
         {
-            float d = query.Diff(palette[i]);
+            var d = query.Diff(palette[i]);
             if (d < bestDist)
             {
                 bestDist = d;
@@ -158,18 +155,18 @@ internal sealed class NearestMap
         // marks a missing child.
         while (node != NoNode)
         {
-            int vantage = _nodeVantageIndex[node];
+            var vantage = _nodeVantageIndex[node];
 
             // Distance from the query to this node's vantage point (squared space).
-            float d = query.Diff(_palette[vantage]);
+            var d = query.Diff(_palette[vantage]);
             if (d < bestDist)
             {
                 bestDist = d;
                 bestIndex = vantage;
             }
 
-            int inner = _nodeInner[node];
-            int outer = _nodeOuter[node];
+            var inner = _nodeInner[node];
+            var outer = _nodeOuter[node];
 
             // Leaf: both children missing, nothing to recurse into.
             if (inner == NoNode && outer == NoNode)
@@ -178,10 +175,10 @@ internal sealed class NearestMap
             }
 
             // VP-tree pruning via triangle inequality. d and Radius are squared
-            // quantities, so compare in linear distance space (Spec 04 §2.6).
-            float radius = _nodeRadius[node];
-            float sqrtD = MathF.Sqrt(d);
-            float sqrtR = MathF.Sqrt(radius);
+            // quantities, so compare in linear distance space.
+            var radius = _nodeRadius[node];
+            var sqrtD = MathF.Sqrt(d);
+            var sqrtR = MathF.Sqrt(radius);
 
             if (d <= radius)
             {
@@ -218,11 +215,11 @@ internal sealed class NearestMap
     /// </summary>
     private int BuildNode(int offset, int count)
     {
-        int[] indices = _indices;
+        var indices = _indices;
 
         if (count == 1)
         {
-            int leaf = _nodeCount++;
+            var leaf = _nodeCount++;
             _nodeVantageIndex[leaf] = indices[offset];
             _nodeRadius[leaf] = 0f;
             _nodeInner[leaf] = NoNode;
@@ -230,31 +227,31 @@ internal sealed class NearestMap
             return leaf;
         }
 
-        // Choose a spread-maximizing vantage point (Spec 04 §2.5), then move it
+        // Choose a spread-maximizing vantage point, then move it
         // to the front of the slice and exclude it from the remaining set.
-        int vpLocal = ChooseVantagePoint(offset, count);
-        int vp = indices[vpLocal];
+        var vpLocal = ChooseVantagePoint(offset, count);
+        var vp = indices[vpLocal];
         (indices[vpLocal], indices[offset]) = (indices[offset], indices[vpLocal]);
 
-        int remStart = offset + 1;
-        int remCount = count - 1;
-        FPixel vpColor = _palette[vp];
+        var remStart = offset + 1;
+        var remCount = count - 1;
+        var vpColor = _palette[vp];
 
         // Compute squared distances from the vantage point to each remaining
         // index, find the median, then partition: d <= median -> inner.
-        float[] dists = _dists;
-        for (int i = 0; i < remCount; i++)
+        var dists = _dists;
+        for (var i = 0; i < remCount; i++)
         {
             dists[i] = vpColor.Diff(_palette[indices[remStart + i]]);
         }
 
-        float median = MedianValue(dists, remCount);
+        var median = MedianValue(dists, remCount);
 
         // Stable in-place partition of the remaining slice around the median.
-        int innerCount = PartitionByRadius(indices, remStart, dists, remCount, median);
+        var innerCount = PartitionByRadius(indices, remStart, dists, remCount, median);
 
         // Reserve this node's id BEFORE recursing so child ids never collide.
-        int self = _nodeCount++;
+        var self = _nodeCount++;
         _nodeVantageIndex[self] = vp;
         _nodeRadius[self] = median;
 
@@ -262,7 +259,7 @@ internal sealed class NearestMap
             ? BuildNode(remStart, innerCount)
             : NoNode;
 
-        int outerCount = remCount - innerCount;
+        var outerCount = remCount - innerCount;
         _nodeOuter[self] = outerCount > 0
             ? BuildNode(remStart + innerCount, outerCount)
             : NoNode;
@@ -272,26 +269,26 @@ internal sealed class NearestMap
 
     /// <summary>
     /// Picks the vantage point that maximizes mean squared distance to a small
-    /// candidate sample (Spec 04 §2.5). Returns a position within
+    /// candidate sample. Returns a position within
     /// <c>[offset, offset+count)</c>.
     /// </summary>
     private int ChooseVantagePoint(int offset, int count)
     {
-        int[] indices = _indices;
-        int candidates = Math.Min(count, VantageCandidateCap);
+        var indices = _indices;
+        var candidates = Math.Min(count, VantageCandidateCap);
 
-        int bestLocal = offset;
-        float bestScore = -1f;
+        var bestLocal = offset;
+        var bestScore = -1f;
 
         // Evaluate the first `candidates` entries as vantage candidates; for each,
         // score by mean squared distance to the same candidate sample.
-        for (int c = 0; c < candidates; c++)
+        for (var c = 0; c < candidates; c++)
         {
-            int cIdx = offset + c;
-            FPixel cColor = _palette[indices[cIdx]];
+            var cIdx = offset + c;
+            var cColor = _palette[indices[cIdx]];
 
             double sum = 0;
-            for (int o = 0; o < candidates; o++)
+            for (var o = 0; o < candidates; o++)
             {
                 if (o == c)
                 {
@@ -301,7 +298,7 @@ internal sealed class NearestMap
                 sum += cColor.Diff(_palette[indices[offset + o]]);
             }
 
-            float score = candidates > 1 ? (float)(sum / (candidates - 1)) : 0f;
+            var score = candidates > 1 ? (float)(sum / (candidates - 1)) : 0f;
             if (score > bestScore)
             {
                 bestScore = score;
@@ -324,7 +321,7 @@ internal sealed class NearestMap
             return 0f;
         }
 
-        float[] scratch = _medianScratch;
+        var scratch = _medianScratch;
         Array.Copy(values, scratch, length);
         Array.Sort(scratch, 0, length);
         return scratch[(length - 1) / 2];
@@ -340,13 +337,13 @@ internal sealed class NearestMap
     private static int PartitionByRadius(
         int[] indices, int remStart, float[] dists, int remCount, float median)
     {
-        int i = 0;
-        for (int j = 0; j < remCount; j++)
+        var i = 0;
+        for (var j = 0; j < remCount; j++)
         {
             if (dists[j] <= median)
             {
-                int ri = remStart + i;
-                int rj = remStart + j;
+                var ri = remStart + i;
+                var rj = remStart + j;
                 (indices[ri], indices[rj]) = (indices[rj], indices[ri]);
                 (dists[i], dists[j]) = (dists[j], dists[i]);
                 i++;

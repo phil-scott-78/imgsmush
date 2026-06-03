@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room VP8 lossy encoder written from RFC 6386. The
-// dc_qlookup / ac_qlookup tables and the per-block-type quantizer derivation are
-// transcribed from RFC 6386 §14.1. libwebp / dwebp / ImageSharp are black-box
-// oracles only. See LICENSE.
 
 namespace ImgSmush.Internal.Webp;
 
@@ -73,24 +69,24 @@ internal readonly struct Vp8Quant
     /// <returns>The per-block-type quantization steps.</returns>
     internal static Vp8Quant ForBaseIndex(int baseQIndex)
     {
-        int q = Math.Clamp(baseQIndex, 0, 127);
+        var q = Math.Clamp(baseQIndex, 0, 127);
 
-        int y1Dc = DcQLookup[q];
-        int y1Ac = AcQLookup[q];
-        int y2Dc = DcQLookup[q] * 2;
-        int y2Ac = AcQLookup[q] * 155 / 100;
+        var y1Dc = DcQLookup[q];
+        var y1Ac = AcQLookup[q];
+        var y2Dc = DcQLookup[q] * 2;
+        var y2Ac = AcQLookup[q] * 155 / 100;
         if (y2Ac < 8)
         {
             y2Ac = 8;
         }
 
-        int uvDc = DcQLookup[q];
+        var uvDc = DcQLookup[q];
         if (uvDc > 132)
         {
             uvDc = 132;
         }
 
-        int uvAc = AcQLookup[q];
+        var uvAc = AcQLookup[q];
         return new Vp8Quant(y1Dc, y1Ac, y2Dc, y2Ac, uvDc, uvAc);
     }
 

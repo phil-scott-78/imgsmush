@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room WebP encoder written from the published specs
-// (WebP Lossless Bitstream Specification). libwebp / dwebp / ImageSharp are
-// black-box oracles only. See LICENSE.
 
 using System.Collections.Generic;
 
@@ -69,21 +66,21 @@ internal static class Vp8lEncoder
     private static byte[] EncodeLiteralCore(ReadOnlySpan<byte> rgba, int width, int height, bool writeHeader)
     {
         ValidateDimensions(width, height);
-        long pixelCount = (long)width * height;
+        var pixelCount = (long)width * height;
         if (rgba.Length < pixelCount * 4)
         {
             throw new ArgumentException("rgba buffer is too small for the given dimensions.", nameof(rgba));
         }
 
         var argb = new uint[pixelCount];
-        bool alphaIsUsed = false;
+        var alphaIsUsed = false;
         for (long i = 0; i < pixelCount; i++)
         {
-            int o = (int)(i * 4);
-            byte r = rgba[o];
-            byte g = rgba[o + 1];
-            byte b = rgba[o + 2];
-            byte a = rgba[o + 3];
+            var o = (int)(i * 4);
+            var r = rgba[o];
+            var g = rgba[o + 1];
+            var b = rgba[o + 2];
+            var a = rgba[o + 3];
             argb[i] = PackArgb(a, r, g, b);
             if (a != 255)
             {
@@ -115,13 +112,13 @@ internal static class Vp8lEncoder
     internal static byte[] EncodeColorIndexed(ReadOnlySpan<byte> paletteRgba, ReadOnlySpan<byte> indices, int width, int height)
     {
         ValidateDimensions(width, height);
-        int colorCount = paletteRgba.Length / 4;
+        var colorCount = paletteRgba.Length / 4;
         if (colorCount is < 1 or > 256)
         {
             throw new ArgumentException("palette must have 1..256 colors.", nameof(paletteRgba));
         }
 
-        long pixelCount = (long)width * height;
+        var pixelCount = (long)width * height;
         if (indices.Length < pixelCount)
         {
             throw new ArgumentException("indices buffer is too small for the given dimensions.", nameof(indices));
@@ -129,14 +126,15 @@ internal static class Vp8lEncoder
 
         // The palette as ARGB; alpha_is_used reflects the final image, i.e. the palette.
         var palette = new uint[colorCount];
-        bool alphaIsUsed = false;
-        for (int i = 0; i < colorCount; i++)
+        var alphaIsUsed = false;
+        for (
+var i = 0; i < colorCount; i++)
         {
-            int o = i * 4;
-            byte r = paletteRgba[o];
-            byte g = paletteRgba[o + 1];
-            byte b = paletteRgba[o + 2];
-            byte a = paletteRgba[o + 3];
+            var o = i * 4;
+            var r = paletteRgba[o];
+            var g = paletteRgba[o + 1];
+            var b = paletteRgba[o + 2];
+            var a = paletteRgba[o + 3];
             palette[i] = PackArgb(a, r, g, b);
             if (a != 255)
             {
@@ -147,7 +145,7 @@ internal static class Vp8lEncoder
         // Delta-code the palette (each entry minus the previous, per channel mod 256).
         var deltaPalette = new uint[colorCount];
         deltaPalette[0] = palette[0];
-        for (int i = 1; i < colorCount; i++)
+        for (var i = 1; i < colorCount; i++)
         {
             deltaPalette[i] = SubtractArgb(palette[i], palette[i - 1]);
         }
@@ -157,22 +155,22 @@ internal static class Vp8lEncoder
         // expects several indices packed into one green sample at a reduced width
         // (Spec §4.4): <=2 colors -> 8/pixel (1 bit each), <=4 -> 4/pixel (2 bits),
         // <=16 -> 2/pixel (4 bits), otherwise 1/pixel (8 bits).
-        int bundleBits = BundleBitsForColorCount(colorCount);
-        int pixelsPerPacked = 1 << bundleBits;
-        int bitsPerIndex = 8 >> bundleBits;
-        int packedWidth = (width + pixelsPerPacked - 1) >> bundleBits;
+        var bundleBits = BundleBitsForColorCount(colorCount);
+        var pixelsPerPacked = 1 << bundleBits;
+        var bitsPerIndex = 8 >> bundleBits;
+        var packedWidth = (width + pixelsPerPacked - 1) >> bundleBits;
         var main = new uint[(long)packedWidth * height];
-        for (int y = 0; y < height; y++)
+        for (var y = 0; y < height; y++)
         {
-            int rowBase = y * width;
-            int packedRowBase = y * packedWidth;
-            for (int c = 0; c < packedWidth; c++)
+            var rowBase = y * width;
+            var packedRowBase = y * packedWidth;
+            for (var c = 0; c < packedWidth; c++)
             {
-                int packed = 0;
-                int firstX = c * pixelsPerPacked;
-                for (int j = 0; j < pixelsPerPacked; j++)
+                var packed = 0;
+                var firstX = c * pixelsPerPacked;
+                for (var j = 0; j < pixelsPerPacked; j++)
                 {
-                    int x = firstX + j;
+                    var x = firstX + j;
                     if (x < width)
                     {
                         packed |= indices[rowBase + x] << (j * bitsPerIndex);
@@ -224,7 +222,7 @@ internal static class Vp8lEncoder
             bw.PutBits(0, 1); // no meta-Huffman => single group
         }
 
-        List<Vp8lLz77.Token> tokens = Vp8lLz77.Parse(argb, xsize, MaxChain);
+        var tokens = Vp8lLz77.Parse(argb, xsize, MaxChain);
 
         var greenHist = new int[GreenAlphabetSize];
         var redHist = new int[256];
@@ -232,11 +230,11 @@ internal static class Vp8lEncoder
         var alphaHist = new int[256];
         var distanceHist = new int[NumDistanceCodes];
 
-        foreach (Vp8lLz77.Token t in tokens)
+        foreach (var t in tokens)
         {
             if (t.Length == 0)
             {
-                uint p = t.Data;
+                var p = t.Data;
                 greenHist[(int)((p >> 8) & 0xFF)]++;
                 redHist[(int)((p >> 16) & 0xFF)]++;
                 blueHist[(int)(p & 0xFF)]++;
@@ -249,21 +247,21 @@ internal static class Vp8lEncoder
             }
         }
 
-        HuffmanCode green = WriteHuffmanCode(bw, greenHist);
-        HuffmanCode red = WriteHuffmanCode(bw, redHist);
-        HuffmanCode blue = WriteHuffmanCode(bw, blueHist);
-        HuffmanCode alpha = WriteHuffmanCode(bw, alphaHist);
-        HuffmanCode distance = WriteHuffmanCode(bw, distanceHist);
+        var green = WriteHuffmanCode(bw, greenHist);
+        var red = WriteHuffmanCode(bw, redHist);
+        var blue = WriteHuffmanCode(bw, blueHist);
+        var alpha = WriteHuffmanCode(bw, alphaHist);
+        var distance = WriteHuffmanCode(bw, distanceHist);
 
-        foreach (Vp8lLz77.Token t in tokens)
+        foreach (var t in tokens)
         {
             if (t.Length == 0)
             {
-                uint p = t.Data;
-                int g = (int)((p >> 8) & 0xFF);
-                int r = (int)((p >> 16) & 0xFF);
-                int b = (int)(p & 0xFF);
-                int a = (int)((p >> 24) & 0xFF);
+                var p = t.Data;
+                var g = (int)((p >> 8) & 0xFF);
+                var r = (int)((p >> 16) & 0xFF);
+                var b = (int)(p & 0xFF);
+                var a = (int)((p >> 24) & 0xFF);
                 bw.PutBits(green.Codes[g], green.Lengths[g]);
                 bw.PutBits(red.Codes[r], red.Lengths[r]);
                 bw.PutBits(blue.Codes[b], blue.Lengths[b]);
@@ -271,15 +269,15 @@ internal static class Vp8lEncoder
             }
             else
             {
-                (int lengthCode, int lengthExtraBits, int lengthExtraValue) = Vp8lLz77.PrefixEncode(t.Length);
-                int greenSymbol = NumLiteralCodes + lengthCode;
+                (var lengthCode, var lengthExtraBits, var lengthExtraValue) = Vp8lLz77.PrefixEncode(t.Length);
+                var greenSymbol = NumLiteralCodes + lengthCode;
                 bw.PutBits(green.Codes[greenSymbol], green.Lengths[greenSymbol]);
                 if (lengthExtraBits > 0)
                 {
                     bw.PutBits((uint)lengthExtraValue, lengthExtraBits);
                 }
 
-                (int distCode, int distExtraBits, int distExtraValue) = Vp8lLz77.PrefixEncode((int)t.Data);
+                (var distCode, var distExtraBits, var distExtraValue) = Vp8lLz77.PrefixEncode((int)t.Data);
                 bw.PutBits(distance.Codes[distCode], distance.Lengths[distCode]);
                 if (distExtraBits > 0)
                 {
@@ -294,10 +292,10 @@ internal static class Vp8lEncoder
 
     private static uint SubtractArgb(uint x, uint y)
     {
-        byte a = (byte)((x >> 24) - (y >> 24));
-        byte r = (byte)((x >> 16) - (y >> 16));
-        byte g = (byte)((x >> 8) - (y >> 8));
-        byte b = (byte)(x - y);
+        var a = (byte)((x >> 24) - (y >> 24));
+        var r = (byte)((x >> 16) - (y >> 16));
+        var g = (byte)((x >> 8) - (y >> 8));
+        var b = (byte)(x - y);
         return PackArgb(a, r, g, b);
     }
 
@@ -323,12 +321,12 @@ internal static class Vp8lEncoder
 
     private static HuffmanCode WriteHuffmanCode(Vp8lBitWriter bw, int[] histogram)
     {
-        int alphabetSize = histogram.Length;
+        var alphabetSize = histogram.Length;
 
-        int usedCount = 0;
-        int first = 0;
-        int second = 0;
-        for (int s = 0; s < alphabetSize; s++)
+        var usedCount = 0;
+        var first = 0;
+        var second = 0;
+        for (var s = 0; s < alphabetSize; s++)
         {
             if (histogram[s] > 0)
             {
@@ -358,14 +356,14 @@ internal static class Vp8lEncoder
             // channels of a color-indexed image).
             if (usedCount <= 1)
             {
-                int symbol = usedCount == 0 ? 0 : first;
+                var symbol = usedCount == 0 ? 0 : first;
                 WriteSimpleCodeOneSymbol(bw, symbol);
                 return new HuffmanCode(lengths, new ushort[alphabetSize]);
             }
 
             // Exactly two symbols: a 1-bit code each.
-            int s0 = first;
-            int s1 = second;
+            var s0 = first;
+            var s1 = second;
             if (s0 > s1)
             {
                 (s0, s1) = (s1, s0);
@@ -374,13 +372,13 @@ internal static class Vp8lEncoder
             WriteSimpleCodeTwoSymbols(bw, s0, s1);
             lengths[s0] = 1;
             lengths[s1] = 1;
-            ushort[] codes = CanonicalHuffman.BuildReversedCodes(lengths);
+            var codes = CanonicalHuffman.BuildReversedCodes(lengths);
             return new HuffmanCode(lengths, codes);
         }
 
-        byte[] normalLengths = CanonicalHuffman.BuildCodeLengths(histogram, CanonicalHuffman.MaxCodeLength);
+        var normalLengths = CanonicalHuffman.BuildCodeLengths(histogram, CanonicalHuffman.MaxCodeLength);
         WriteNormalCode(bw, normalLengths);
-        ushort[] normalCodes = CanonicalHuffman.BuildReversedCodes(normalLengths);
+        var normalCodes = CanonicalHuffman.BuildReversedCodes(normalLengths);
         return new HuffmanCode(normalLengths, normalCodes);
     }
 
@@ -417,32 +415,32 @@ internal static class Vp8lEncoder
     {
         bw.PutBits(0, 1); // not a simple code
 
-        List<CodeLengthToken> tokens = RleEncodeCodeLengths(codeLengths);
+        var tokens = RleEncodeCodeLengths(codeLengths);
 
         var clHist = new int[19];
-        foreach (CodeLengthToken t in tokens)
+        foreach (var t in tokens)
         {
             clHist[t.Symbol]++;
         }
 
-        byte[] clLengths = CanonicalHuffman.BuildCodeLengths(clHist, 7);
-        ushort[] clCodes = CanonicalHuffman.BuildReversedCodes(clLengths);
+        var clLengths = CanonicalHuffman.BuildCodeLengths(clHist, 7);
+        var clCodes = CanonicalHuffman.BuildReversedCodes(clLengths);
 
-        int num = 19;
+        var num = 19;
         while (num > 4 && clLengths[CodeLengthCodeOrder[num - 1]] == 0)
         {
             num--;
         }
 
         bw.PutBits((uint)(num - 4), 4);
-        for (int i = 0; i < num; i++)
+        for (var i = 0; i < num; i++)
         {
             bw.PutBits(clLengths[CodeLengthCodeOrder[i]], 3);
         }
 
         bw.PutBits(0, 1); // max_symbol selector 0 => use the full alphabet
 
-        foreach (CodeLengthToken t in tokens)
+        foreach (var t in tokens)
         {
             bw.PutBits(clCodes[t.Symbol], clLengths[t.Symbol]);
             switch (t.Symbol)
@@ -463,30 +461,30 @@ internal static class Vp8lEncoder
     private static List<CodeLengthToken> RleEncodeCodeLengths(byte[] lengths)
     {
         var tokens = new List<CodeLengthToken>();
-        int n = lengths.Length;
-        int i = 0;
+        var n = lengths.Length;
+        var i = 0;
         while (i < n)
         {
             int value = lengths[i];
-            int runStart = i;
+            var runStart = i;
             while (i < n && lengths[i] == value)
             {
                 i++;
             }
 
-            int runLength = i - runStart;
+            var runLength = i - runStart;
             if (value == 0)
             {
                 while (runLength >= 11)
                 {
-                    int count = Math.Min(runLength, 138);
+                    var count = Math.Min(runLength, 138);
                     tokens.Add(new CodeLengthToken(18, count - 11));
                     runLength -= count;
                 }
 
                 while (runLength >= 3)
                 {
-                    int count = Math.Min(runLength, 10);
+                    var count = Math.Min(runLength, 10);
                     tokens.Add(new CodeLengthToken(17, count - 3));
                     runLength -= count;
                 }
@@ -503,7 +501,7 @@ internal static class Vp8lEncoder
                 runLength--;
                 while (runLength >= 3)
                 {
-                    int count = Math.Min(runLength, 6);
+                    var count = Math.Min(runLength, 6);
                     tokens.Add(new CodeLengthToken(16, count - 3));
                     runLength -= count;
                 }

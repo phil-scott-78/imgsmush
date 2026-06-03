@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 namespace ImgSmush.Internal;
 
 /// <summary>
 /// Executes variance-weighted median cut and returns one <see cref="ColorBox"/>
-/// per palette entry. See Spec 03.
+/// per palette entry.
 /// </summary>
 internal static class MedianCut
 {
@@ -25,19 +22,19 @@ internal static class MedianCut
     {
         var boxes = new List<ColorBox>(Math.Max(1, Math.Min(maxColors, 256)));
 
-        // Degenerate input: no histogram entries (Spec 03 §7 / Group A note 3).
+        // Degenerate input: no histogram entries.
         if (items.Length == 0)
         {
             return boxes;
         }
 
-        int targetColors = Math.Clamp(maxColors, 1, items.Length);
+        var targetColors = Math.Clamp(maxColors, 1, items.Length);
 
         // §7.1 / §7.2: fewer (or equal) unique colors than the target — each
         // histogram item becomes its own single-item box (centroid == its color).
         if (items.Length <= targetColors)
         {
-            for (int i = 0; i < items.Length; i++)
+            for (var i = 0; i < items.Length; i++)
             {
                 boxes.Add(ColorBox.Compute(items, i, 1));
             }
@@ -52,17 +49,17 @@ internal static class MedianCut
         // we reach the target color count or run out of splittable boxes (§6).
         while (boxes.Count < targetColors)
         {
-            int bestIndex = SelectMaxPriorityBox(boxes);
+            var bestIndex = SelectMaxPriorityBox(boxes);
             if (bestIndex < 0)
             {
                 // All remaining boxes are unsplittable (§6 step 4b).
                 break;
             }
 
-            ColorBox parent = boxes[bestIndex];
-            int channel = parent.BestSplitChannel;
+            var parent = boxes[bestIndex];
+            var channel = parent.BestSplitChannel;
 
-            int splitOffset = FindWeightedMedianSplit(
+            var splitOffset = FindWeightedMedianSplit(
                 items, parent.Start, parent.Length, channel, parent.TotalWeight);
 
             // §5.3: a split that would leave a child empty cannot be emitted;
@@ -75,8 +72,8 @@ internal static class MedianCut
             }
 
             // §5.4: recompute statistics for both children from scratch.
-            ColorBox left = ColorBox.Compute(items, parent.Start, splitOffset);
-            ColorBox right = ColorBox.Compute(
+            var left = ColorBox.Compute(items, parent.Start, splitOffset);
+            var right = ColorBox.Compute(
                 items, parent.Start + splitOffset, parent.Length - splitOffset);
 
             // Replace the parent with the left child in place; append the right.
@@ -93,11 +90,11 @@ internal static class MedianCut
     /// </summary>
     private static int SelectMaxPriorityBox(List<ColorBox> boxes)
     {
-        int best = -1;
-        float bestPriority = 0f;
-        for (int i = 0; i < boxes.Count; i++)
+        var best = -1;
+        var bestPriority = 0f;
+        for (var i = 0; i < boxes.Count; i++)
         {
-            ColorBox b = boxes[i];
+            var b = boxes[i];
             if (b.IsSplittable && b.SplitPriority > bestPriority)
             {
                 bestPriority = b.SplitPriority;
@@ -112,15 +109,15 @@ internal static class MedianCut
     /// Sorts the slice <c>[start, start+length)</c> in place by the chosen
     /// channel, then returns the offset (relative to <paramref name="start"/>)
     /// at which cumulative weight first reaches half of <paramref name="totalWeight"/>.
-    /// The returned offset is the exclusive end of the left child. See Spec 03 §5.2.
+    /// The returned offset is the exclusive end of the left child.
     /// </summary>
     private static int FindWeightedMedianSplit(
         HistItem[] items, int start, int length, int channel, float totalWeight)
     {
-        Span<HistItem> slice = items.AsSpan(start, length);
+        var slice = items.AsSpan(start, length);
 
         // Sort the slice by the chosen channel value (ascending). The sort only
-        // touches the current box's slice (Spec 03 §5.2).
+        // touches the current box's slice.
         switch (channel)
         {
             case 0:
@@ -137,9 +134,9 @@ internal static class MedianCut
                 break;
         }
 
-        float half = totalWeight * 0.5f;
-        float accumulated = 0f;
-        for (int k = 0; k < length - 1; k++)
+        var half = totalWeight * 0.5f;
+        var accumulated = 0f;
+        for (var k = 0; k < length - 1; k++)
         {
             accumulated += slice[k].Weight;
             if (accumulated >= half)

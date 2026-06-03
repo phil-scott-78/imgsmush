@@ -1,6 +1,4 @@
 using BenchmarkDotNet.Attributes;
-using BenchmarkDotNet.Jobs;
-using ImgSmush;
 
 namespace ImgSmush.Benchmarks;
 
@@ -10,9 +8,9 @@ namespace ImgSmush.Benchmarks;
 /// MaxColors = 256.
 /// </summary>
 /// <remarks>
-/// Uses a <see cref="ShortRunJob"/> (few warmup/iteration counts) so a full run
+/// Uses a <see cref="ShortRunJobAttribute"/> (few warmup/iteration counts) so a full run
 /// completes in well under a minute; raise the iteration count for publication-
-/// grade numbers. <see cref="MemoryDiagnoser"/> reports managed allocations.
+/// grade numbers. <see cref="MemoryDiagnoserAttribute"/> reports managed allocations.
 /// </remarks>
 [ShortRunJob]
 [MemoryDiagnoser]
@@ -34,7 +32,7 @@ public class QuantizeBenchmarks
     {
         _rgba = MakeNoise(Size, Size);
 
-        float dithering = Dither ? 1.0f : 0.0f;
+        var dithering = Dither ? 1.0f : 0.0f;
         _smushOptions = new SmushOptions
         {
             MaxColors = 256,
@@ -45,7 +43,7 @@ public class QuantizeBenchmarks
     [Benchmark(Description = "ImgSmush (managed)")]
     public int Managed()
     {
-        SmushResult r = Smush.Quantize(_rgba, Size, Size, _smushOptions);
+        var r = Smush.Quantize(_rgba, Size, Size, _smushOptions);
         return r.ColorCount;
     }
 
@@ -57,20 +55,20 @@ public class QuantizeBenchmarks
     private static byte[] MakeNoise(int width, int height, uint seed = 0xC0FFEEu)
     {
         var data = new byte[width * height * 4];
-        uint state = seed;
+        var state = seed;
         byte NextByte()
         {
             state = unchecked(1664525u * state + 1013904223u);
             return (byte)(state >> 24);
         }
 
-        for (int y = 0; y < height; y++)
+        for (var y = 0; y < height; y++)
         {
-            for (int x = 0; x < width; x++)
+            for (var x = 0; x < width; x++)
             {
-                int i = (y * width + x) * 4;
-                int baseR = width <= 1 ? 0 : x * 200 / (width - 1);
-                int baseG = height <= 1 ? 0 : y * 200 / (height - 1);
+                var i = (y * width + x) * 4;
+                var baseR = width <= 1 ? 0 : x * 200 / (width - 1);
+                var baseG = height <= 1 ? 0 : y * 200 / (height - 1);
                 const int baseB = 100;
                 data[i + 0] = (byte)Math.Clamp(baseR + (NextByte() % 56) - 28, 0, 255);
                 data[i + 1] = (byte)Math.Clamp(baseG + (NextByte() % 56) - 28, 0, 255);

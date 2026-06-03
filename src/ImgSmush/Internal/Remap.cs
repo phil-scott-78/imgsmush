@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 namespace ImgSmush.Internal;
 
@@ -10,8 +7,7 @@ namespace ImgSmush.Internal;
 /// path). Each input pixel is converted to an <see cref="FPixel"/> and assigned
 /// the index of its nearest palette entry via <see cref="NearestMap"/>. When
 /// <c>DitheringLevel &gt; 0</c> the quantizer uses <see cref="RemapDither"/>
-/// (serpentine Floyd-Steinberg) instead. Named <c>Remap</c> per the project
-/// contract; corresponds to the spec's <c>Remapper</c>. See Spec 05 §3.
+/// (serpentine Floyd-Steinberg) instead.
 /// </summary>
 internal static class Remap
 {
@@ -42,7 +38,7 @@ internal static class Remap
         NearestMap nearestMap,
         in GammaLut gammaLut)
     {
-        int pixelCount = width * height;
+        var pixelCount = width * height;
         var indices = new byte[pixelCount];
         if (pixelCount == 0)
         {
@@ -61,7 +57,7 @@ internal static class Remap
         // thread-pool overhead.
         if (pixelCount < ParallelPixelThreshold)
         {
-            for (int row = 0; row < height; row++)
+            for (var row = 0; row < height; row++)
             {
                 RemapRow(rgba, width, row, nearestMap, gammaLut, indices);
             }
@@ -75,13 +71,13 @@ internal static class Remap
             // per-call ~width*height*4 copy no longer shows up as GC allocation.
             // The gammaLut is copied by value into the closure; both it and the
             // NearestMap are only read, so no synchronization is required.
-            int rgbaLength = pixelCount * 4;
-            byte[] pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(rgbaLength);
+            var rgbaLength = pixelCount * 4;
+            var pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(rgbaLength);
             try
             {
                 rgba.Slice(0, rgbaLength).CopyTo(pixels);
-                GammaLut lut = gammaLut;
-                System.Threading.Tasks.Parallel.For(0, height, row =>
+                var lut = gammaLut;
+                Parallel.For(0, height, row =>
                 {
                     RemapRow(pixels, width, row, nearestMap, lut, indices);
                 });
@@ -109,16 +105,16 @@ internal static class Remap
         in GammaLut gammaLut,
         byte[] indices)
     {
-        int stride = width * 4;
-        ReadOnlySpan<byte> rowSpan = rgba.Slice(row * stride, stride);
-        int destBase = row * width;
-        for (int col = 0; col < width; col++)
+        var stride = width * 4;
+        var rowSpan = rgba.Slice(row * stride, stride);
+        var destBase = row * width;
+        for (var col = 0; col < width; col++)
         {
-            int p = col * 4;
-            FPixel fp = FPixel.FromRgba8(
+            var p = col * 4;
+            var fp = FPixel.FromRgba8(
                 rowSpan[p], rowSpan[p + 1], rowSpan[p + 2], rowSpan[p + 3], gammaLut);
 
-            (int idx, _) = nearestMap.Search(fp);
+            (var idx, _) = nearestMap.Search(fp);
             indices[destBase + col] = (byte)idx;
         }
     }

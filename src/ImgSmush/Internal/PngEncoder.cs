@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using System.Buffers.Binary;
-using System.IO;
 using System.IO.Compression;
 
 namespace ImgSmush.Internal;
@@ -12,11 +8,11 @@ namespace ImgSmush.Internal;
 /// <summary>
 /// Pure-managed indexed-PNG encoder (color type 3, bit depth 8) built only on
 /// <c>System.IO.Compression.ZLibStream</c> and
-/// <c>System.Buffers.Binary.BinaryPrimitives</c>. See Spec 05 §4.
+/// <c>System.Buffers.Binary.BinaryPrimitives</c>.
 /// </summary>
 internal static class PngEncoder
 {
-    /// <summary>Fixed 8-byte PNG signature (Spec 05 §4.2).</summary>
+    /// <summary>Fixed 8-byte PNG signature.</summary>
     private static ReadOnlySpan<byte> Signature =>
         [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -49,7 +45,7 @@ internal static class PngEncoder
         int width,
         int height)
     {
-        // Spec 05 §5 error contracts.
+        // Error contracts.
         if (colorCount < 1 || colorCount > 256)
         {
             throw new ArgumentOutOfRangeException(
@@ -73,7 +69,7 @@ internal static class PngEncoder
                 nameof(palette));
         }
 
-        long pixelCount = (long)width * height;
+        var pixelCount = (long)width * height;
         if (indices.Length < pixelCount)
         {
             throw new ArgumentException(
@@ -81,8 +77,8 @@ internal static class PngEncoder
                 nameof(indices));
         }
 
-        // Capacity hint per Spec 05 §7.1: raw pixels + filter bytes + PLTE + overhead.
-        int capacity = (int)Math.Min(int.MaxValue, pixelCount + height + (colorCount * 3) + 256);
+        // Capacity hint: raw pixels + filter bytes + PLTE + overhead.
+        var capacity = (int)Math.Min(int.MaxValue, pixelCount + height + (colorCount * 3) + 256);
         using var ms = new MemoryStream(capacity);
 
         ms.Write(Signature);
@@ -98,7 +94,7 @@ internal static class PngEncoder
 
     /// <summary>
     /// Computes the Adler-32 checksum (modulus 65521, 5552-byte batching) of the
-    /// given data. See Spec 05 §4.6.2.
+    /// given data.
     /// </summary>
     /// <param name="data">The uncompressed data.</param>
     /// <returns>The Adler-32 checksum.</returns>
@@ -110,12 +106,12 @@ internal static class PngEncoder
         uint a = 1;
         uint b = 0;
 
-        int offset = 0;
-        int remaining = data.Length;
+        var offset = 0;
+        var remaining = data.Length;
         while (remaining > 0)
         {
-            int run = Math.Min(remaining, Batch);
-            for (int i = 0; i < run; i++)
+            var run = Math.Min(remaining, Batch);
+            for (var i = 0; i < run; i++)
             {
                 a += data[offset + i];
                 b += a;
@@ -132,15 +128,15 @@ internal static class PngEncoder
 
     /// <summary>
     /// Computes the PNG CRC-32 (reflected polynomial <c>0xEDB88320</c>) over the
-    /// given data. See Spec 05 §4.8.
+    /// given data.
     /// </summary>
     /// <param name="data">The bytes to checksum (chunk type + data).</param>
     /// <returns>The CRC-32 value.</returns>
     public static uint Crc32(ReadOnlySpan<byte> data)
     {
-        uint crc = 0xFFFFFFFFu; // initial XOR (~0)
-        uint[] table = CrcTable;
-        foreach (byte b in data)
+        var crc = 0xFFFFFFFFu; // initial XOR (~0)
+        var table = CrcTable;
+        foreach (var b in data)
         {
             crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
         }
@@ -164,16 +160,16 @@ internal static class PngEncoder
 
     private static void WritePlte(Stream output, ReadOnlySpan<byte> palette, int colorCount)
     {
-        Span<byte> plte = colorCount <= 256
+        var plte = colorCount <= 256
             ? stackalloc byte[colorCount * 3]
             : new byte[colorCount * 3];
 
-        for (int i = 0; i < colorCount; i++)
+        for (var i = 0; i < colorCount; i++)
         {
             plte[(i * 3) + 0] = palette[(i * 4) + 0]; // R
             plte[(i * 3) + 1] = palette[(i * 4) + 1]; // G
             plte[(i * 3) + 2] = palette[(i * 4) + 2]; // B
-            // Alpha is NOT written into PLTE (Spec 05 §4.4).
+            // Alpha is NOT written into PLTE.
         }
 
         WriteChunk(output, "PLTE"u8, plte);
@@ -181,9 +177,9 @@ internal static class PngEncoder
 
     private static void WriteTrnsIfNeeded(Stream output, ReadOnlySpan<byte> palette, int colorCount)
     {
-        // Emit tRNS only when at least one palette entry is non-opaque (Spec 05 §4.5).
-        bool needsTrns = false;
-        for (int i = 0; i < colorCount; i++)
+        // Emit tRNS only when at least one palette entry is non-opaque.
+        var needsTrns = false;
+        for (var i = 0; i < colorCount; i++)
         {
             if (palette[(i * 4) + 3] < 255)
             {
@@ -197,9 +193,9 @@ internal static class PngEncoder
             return;
         }
 
-        // No-trim variant: one alpha byte per entry (Spec 05 §4.5).
-        Span<byte> trns = colorCount <= 256 ? stackalloc byte[colorCount] : new byte[colorCount];
-        for (int i = 0; i < colorCount; i++)
+        // No-trim variant: one alpha byte per entry.
+        var trns = colorCount <= 256 ? stackalloc byte[colorCount] : new byte[colorCount];
+        for (var i = 0; i < colorCount; i++)
         {
             trns[i] = palette[(i * 4) + 3];
         }
@@ -210,18 +206,18 @@ internal static class PngEncoder
     private static void WriteIdat(Stream output, ReadOnlySpan<byte> indices, int width, int height)
     {
         // Build the filtered scanline buffer: filter byte 0 (None) per row, then
-        // the row's palette indices (Spec 05 §4.6.1).
-        int rowStride = 1 + width;
+        // the row's palette indices.
+        var rowStride = 1 + width;
         var filtered = new byte[height * rowStride];
-        for (int row = 0; row < height; row++)
+        for (var row = 0; row < height; row++)
         {
-            int destBase = row * rowStride;
+            var destBase = row * rowStride;
             filtered[destBase] = 0; // filter type: None
             indices.Slice(row * width, width).CopyTo(filtered.AsSpan(destBase + 1, width));
         }
 
         // ZLibStream emits a full zlib stream (header + DEFLATE + Adler-32), so we
-        // do NOT add the envelope manually (Spec 05 §7.2).
+        // do NOT add the envelope manually.
         byte[] idatData;
         using (var zms = new MemoryStream())
         {
@@ -244,7 +240,7 @@ internal static class PngEncoder
 
     /// <summary>
     /// Writes one PNG chunk: length (BE) + type (4 ASCII) + data + CRC-32 (BE)
-    /// over type+data. See Spec 05 §4.9.
+    /// over type+data.
     /// </summary>
     private static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
     {
@@ -256,22 +252,22 @@ internal static class PngEncoder
         output.Write(data);
 
         // CRC covers type + data. Compute over a contiguous scratch buffer.
-        uint crc = ComputeChunkCrc(type, data);
+        var crc = ComputeChunkCrc(type, data);
         BinaryPrimitives.WriteUInt32BigEndian(be, crc);
         output.Write(be);
     }
 
     private static uint ComputeChunkCrc(ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
     {
-        uint crc = 0xFFFFFFFFu;
-        uint[] table = CrcTable;
+        var crc = 0xFFFFFFFFu;
+        var table = CrcTable;
 
-        foreach (byte b in type)
+        foreach (var b in type)
         {
             crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
         }
 
-        foreach (byte b in data)
+        foreach (var b in data)
         {
             crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
         }
@@ -284,8 +280,8 @@ internal static class PngEncoder
         var table = new uint[256];
         for (uint n = 0; n < 256; n++)
         {
-            uint c = n;
-            for (int k = 0; k < 8; k++)
+            var c = n;
+            for (var k = 0; k < 8; k++)
             {
                 c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
             }

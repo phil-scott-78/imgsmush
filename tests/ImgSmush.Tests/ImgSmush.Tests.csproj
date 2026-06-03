@@ -15,9 +15,9 @@
 
   <ItemGroup>
     <!--
-      Pure-managed tests: reference ONLY the clean-room ImgSmush engine.
-      No native GPL oracle, no Rust, no win-x64 DLL - so this suite runs on
-      every OS (Windows, Linux, macOS) with zero native dependencies.
+      Pure-managed tests: reference ONLY the ImgSmush engine. No native
+      dependencies, no Rust, no win-x64 DLL - so this suite runs on every OS
+      (Windows, Linux, macOS).
     -->
     <ProjectReference Include="..\..\src\ImgSmush\ImgSmush.csproj" />
   </ItemGroup>

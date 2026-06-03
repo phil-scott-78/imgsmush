@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room VP8 lossy encoder written from RFC 6386 §13. All
-// tables (coeff tree, bands, zig-zag, category bases/probs, keyframe mode trees and
-// probs) are transcribed from RFC 6386. libwebp / dwebp / ImageSharp are black-box
-// oracles only. See LICENSE.
 
 using System.Collections.Generic;
 
@@ -87,7 +83,7 @@ internal static class Vp8Tokens
     private static double[] BuildCost0()
     {
         var t = new double[257];
-        for (int p = 1; p <= 256; p++)
+        for (var p = 1; p <= 256; p++)
         {
             t[p] = -Math.Log2(p / 256.0);
         }
@@ -124,9 +120,9 @@ internal static class Vp8Tokens
     /// <param name="skipEob">True if the previous token was a zero (start at node 2, no EOB branch).</param>
     internal static void WriteCoeffToken(Vp8BoolEncoder bc, ReadOnlySpan<byte> probs, int token, bool skipEob)
     {
-        (byte Node, byte Bit)[] path = CoeffPaths[token];
-        int start = skipEob ? 1 : 0; // node 2 is always the second node on every non-EOB path
-        for (int k = start; k < path.Length; k++)
+        var path = CoeffPaths[token];
+        var start = skipEob ? 1 : 0; // node 2 is always the second node on every non-EOB path
+        for (var k = start; k < path.Length; k++)
         {
             bc.WriteBool(probs[path[k].Node >> 1], path[k].Bit);
         }
@@ -139,10 +135,10 @@ internal static class Vp8Tokens
     /// </summary>
     internal static double CoeffTokenCost(ReadOnlySpan<byte> probs, int token, bool skipEob)
     {
-        (byte Node, byte Bit)[] path = CoeffPaths[token];
-        int start = skipEob ? 1 : 0;
+        var path = CoeffPaths[token];
+        var start = skipEob ? 1 : 0;
         double cost = 0;
-        for (int k = start; k < path.Length; k++)
+        for (var k = start; k < path.Length; k++)
         {
             cost += BoolCost(probs[path[k].Node >> 1], path[k].Bit);
         }
@@ -159,7 +155,7 @@ internal static class Vp8Tokens
     private static double PathCost((byte Node, byte Bit)[] path, ReadOnlySpan<byte> probs)
     {
         double cost = 0;
-        foreach ((byte node, byte bit) in path)
+        foreach ((var node, var bit) in path)
         {
             cost += BoolCost(probs[node >> 1], bit);
         }
@@ -312,7 +308,7 @@ internal static class Vp8Tokens
 
     private static void WritePath(Vp8BoolEncoder bc, (byte Node, byte Bit)[] path, ReadOnlySpan<byte> probs)
     {
-        foreach ((byte node, byte bit) in path)
+        foreach ((var node, var bit) in path)
         {
             bc.WriteBool(probs[node >> 1], bit);
         }
@@ -328,9 +324,9 @@ internal static class Vp8Tokens
 
     private static void Walk(ReadOnlySpan<sbyte> tree, int node, List<(byte, byte)> current, (byte Node, byte Bit)[][] paths)
     {
-        for (int bit = 0; bit < 2; bit++)
+        for (var bit = 0; bit < 2; bit++)
         {
-            sbyte branch = tree[node + bit];
+            var branch = tree[node + bit];
             current.Add(((byte)node, (byte)bit));
             if (branch <= 0)
             {

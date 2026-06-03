@@ -8,7 +8,6 @@
 //      qualities produced an odd VP8 chunk that ImageSharp rejected with "Invalid Webp
 //      data." (the bare bitstream stayed spec-valid; dwebp always accepted it).
 
-using ImgSmush;
 using ImgSmush.Internal.Webp;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -20,16 +19,16 @@ public sealed class Vp8EvenBitstreamTests
 {
     private static byte[] Photo(int w, int h, byte alpha)
     {
-        var rng = new System.Random(11);
+        var rng = new Random(11);
         var rgba = new byte[w * h * 4];
-        for (int y = 0; y < h; y++)
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
-                int o = ((y * w) + x) * 4;
-                rgba[o] = (byte)System.Math.Clamp((x * 180 / System.Math.Max(1, w - 1)) + 40 + rng.Next(-15, 16), 0, 255);
-                rgba[o + 1] = (byte)System.Math.Clamp((y * 180 / System.Math.Max(1, h - 1)) + 40 + rng.Next(-15, 16), 0, 255);
-                rgba[o + 2] = (byte)System.Math.Clamp(110 + rng.Next(-15, 16), 0, 255);
+                var o = ((y * w) + x) * 4;
+                rgba[o] = (byte)Math.Clamp((x * 180 / Math.Max(1, w - 1)) + 40 + rng.Next(-15, 16), 0, 255);
+                rgba[o + 1] = (byte)Math.Clamp((y * 180 / Math.Max(1, h - 1)) + 40 + rng.Next(-15, 16), 0, 255);
+                rgba[o + 2] = (byte)Math.Clamp(110 + rng.Next(-15, 16), 0, 255);
                 rgba[o + 3] = alpha == 0 ? (byte)((x + y) % 256) : alpha;
             }
         }
@@ -43,10 +42,10 @@ public sealed class Vp8EvenBitstreamTests
     [InlineData(33, 17)]
     public void Encode_ProducesEvenLengthBitstream_AcrossQualities(int w, int h)
     {
-        byte[] rgba = Photo(w, h, alpha: 255);
-        for (int q = 0; q <= 100; q++)
+        var rgba = Photo(w, h, alpha: 255);
+        for (var q = 0; q <= 100; q++)
         {
-            byte[] vp8 = Vp8Encoder.Encode(rgba, w, h, q);
+            var vp8 = Vp8Encoder.Encode(rgba, w, h, q);
             Assert.True((vp8.Length & 1) == 0, $"{w}x{h} q{q}: VP8 bitstream length {vp8.Length} is odd");
         }
     }
@@ -63,17 +62,17 @@ public sealed class Vp8EvenBitstreamTests
     {
         const int w = 80;
         const int h = 64;
-        byte[] rgba = Photo(w, h, alpha: 0); // varied alpha -> VP8X + ALPH + VP8
+        var rgba = Photo(w, h, alpha: 0); // varied alpha -> VP8X + ALPH + VP8
 
-        byte[] webp = Smush.ToWebp(rgba, w, h, new WebpOptions { Quality = quality });
+        var webp = Smush.ToWebp(rgba, w, h, new WebpOptions { Quality = quality });
 
-        using Image<Rgba32> image = Image.Load<Rgba32>(webp); // threw "Invalid Webp data." before the fix
+        using var image = Image.Load<Rgba32>(webp); // threw "Invalid Webp data." before the fix
         Assert.Equal(w, image.Width);
         Assert.Equal(h, image.Height);
 
         var decoded = new Rgba32[w * h];
         image.CopyPixelDataTo(decoded);
-        for (int i = 0; i < w * h; i++)
+        for (var i = 0; i < w * h; i++)
         {
             Assert.Equal(rgba[(i * 4) + 3], decoded[i].A); // alpha is lossless -> exact
         }

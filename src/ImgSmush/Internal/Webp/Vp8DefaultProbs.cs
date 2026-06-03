@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room VP8 lossy encoder. These two probability tables are
-// transcribed verbatim from RFC 6386 (the normative reference). They are large data
-// tables, kept in their own file. libwebp / dwebp / ImageSharp are black-box oracles
-// only. See LICENSE.
 
 namespace ImgSmush.Internal.Webp;
 

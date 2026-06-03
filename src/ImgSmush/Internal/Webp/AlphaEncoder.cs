@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room WebP encoder. The alpha plane of a lossy+alpha WebP
-// is carried in a separate ALPH chunk, losslessly: the 8-bit alpha travels in the
-// green channel of a VP8L image (WebP Container Spec, "Alpha"). libwebp / dwebp /
-// ImageSharp are black-box oracles only. See LICENSE.
 
 namespace ImgSmush.Internal.Webp;
 
@@ -23,7 +19,7 @@ internal static class AlphaEncoder
     /// <returns>True if all alpha bytes are 255.</returns>
     internal static bool IsOpaque(ReadOnlySpan<byte> rgba, int width, int height)
     {
-        long pixels = (long)width * height;
+        var pixels = (long)width * height;
         for (long i = 0; i < pixels; i++)
         {
             if (rgba[(int)(i * 4) + 3] != 255)
@@ -45,18 +41,18 @@ internal static class AlphaEncoder
     /// <returns>The ALPH chunk payload.</returns>
     internal static byte[] EncodeFromRgba(ReadOnlySpan<byte> rgba, int width, int height)
     {
-        long pixels = (long)width * height;
+        var pixels = (long)width * height;
 
         // A VP8L image carrying alpha in green (R = B = 0, A = 255 so alpha_is_used = 0).
         var greenImage = new byte[pixels * 4];
         for (long i = 0; i < pixels; i++)
         {
-            int o = (int)(i * 4);
+            var o = (int)(i * 4);
             greenImage[o + 1] = rgba[o + 3]; // green = alpha
             greenImage[o + 3] = 255;
         }
 
-        byte[] vp8l = Vp8lEncoder.EncodeAlphaPlane(greenImage, width, height);
+        var vp8l = Vp8lEncoder.EncodeAlphaPlane(greenImage, width, height);
 
         var payload = new byte[vp8l.Length + 1];
         payload[0] = MethodLosslessNoFilter;

@@ -19,8 +19,8 @@ internal sealed class Vp8lBitReader
 
     internal int ReadBit()
     {
-        int byteIndex = (int)(_bitPos >> 3);
-        int bit = (int)(_bitPos & 7);
+        var byteIndex = (int)(_bitPos >> 3);
+        var bit = (int)(_bitPos & 7);
         _bitPos++;
         return byteIndex < _in.Length ? (_in[byteIndex] >> bit) & 1 : 0;
     }
@@ -28,7 +28,7 @@ internal sealed class Vp8lBitReader
     internal uint ReadBits(int numBits)
     {
         uint v = 0;
-        for (int i = 0; i < numBits; i++)
+        for (var i = 0; i < numBits; i++)
         {
             v |= (uint)ReadBit() << i; // LSB-first: first bit read is bit 0
         }
@@ -45,11 +45,11 @@ internal sealed class Vp8lBitReader
     {
         _ = codeLengths;
         _ = canonicalCodes;
-        int code = 0;
-        for (int len = 1; len <= CanonicalHuffman.MaxCodeLength; len++)
+        var code = 0;
+        for (var len = 1; len <= CanonicalHuffman.MaxCodeLength; len++)
         {
             code = (code << 1) | ReadBit();
-            if (codeToSymbol.TryGetValue((len << 16) | code, out int sym))
+            if (codeToSymbol.TryGetValue((len << 16) | code, out var sym))
             {
                 return sym;
             }
@@ -62,7 +62,7 @@ internal sealed class Vp8lBitReader
     internal static Dictionary<int, int> BuildDecodeTable(ReadOnlySpan<byte> codeLengths, ushort[] canonicalCodes)
     {
         var table = new Dictionary<int, int>();
-        for (int sym = 0; sym < codeLengths.Length; sym++)
+        for (var sym = 0; sym < codeLengths.Length; sym++)
         {
             int len = codeLengths[sym];
             if (len != 0)

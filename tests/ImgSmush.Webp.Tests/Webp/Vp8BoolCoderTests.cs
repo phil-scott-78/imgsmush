@@ -18,7 +18,7 @@ public sealed class Vp8BoolCoderTests
         Assert.Equal(probs.Count, bits.Count);
 
         var enc = new Vp8BoolEncoder(64);
-        for (int i = 0; i < probs.Count; i++)
+        for (var i = 0; i < probs.Count; i++)
         {
             enc.WriteBool(probs[i], bits[i]);
         }
@@ -26,11 +26,11 @@ public sealed class Vp8BoolCoderTests
         enc.Finish();
 
         var dec = new Vp8BoolDecoder(enc.WrittenBytes);
-        for (int i = 0; i < probs.Count; i++)
+        for (var i = 0; i < probs.Count; i++)
         {
-            int got = dec.ReadBool(probs[i]);
+            var got = dec.ReadBool(probs[i]);
             // Encoder treats any non-zero as 1; normalise the expectation the same way.
-            int expected = bits[i] != 0 ? 1 : 0;
+            var expected = bits[i] != 0 ? 1 : 0;
             Assert.Equal(expected, got);
         }
     }
@@ -46,7 +46,7 @@ public sealed class Vp8BoolCoderTests
         const int n = 200_000;
         var probs = new int[n];
         var bits = new int[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             probs[i] = rng.Next(1, 256);   // 1..255
             bits[i] = rng.Next(0, 2);
@@ -69,7 +69,7 @@ public sealed class Vp8BoolCoderTests
         const int n = 500_000;
         var probs = new int[n];
         var bits = new int[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             probs[i] = prob;
             bits[i] = rng.NextDouble() < pOne ? 1 : 0;
@@ -91,8 +91,8 @@ public sealed class Vp8BoolCoderTests
         const int n = 300_000;
         var probs = new int[n];
         var bits = new int[n];
-        double bias = 0.5;
-        for (int i = 0; i < n; i++)
+        var bias = 0.5;
+        for (var i = 0; i < n; i++)
         {
             probs[i] = probMenu[rng.Next(probMenu.Length)];
             bias += (rng.NextDouble() - 0.5) * 0.05;
@@ -115,7 +115,7 @@ public sealed class Vp8BoolCoderTests
         const int n = 100_000;
         var probs = new int[n];
         var bits = new int[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             probs[i] = prob;
             bits[i] = bit;
@@ -163,11 +163,11 @@ public sealed class Vp8BoolCoderTests
         const int n = 5000;
         var values = new uint[n];
         var widths = new int[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int bits = rng.Next(1, 25); // 1..24 bit literals
-            uint mask = bits == 32 ? uint.MaxValue : (1u << bits) - 1u;
-            uint v = (uint)rng.NextInt64() & mask;
+            var bits = rng.Next(1, 25); // 1..24 bit literals
+            var mask = bits == 32 ? uint.MaxValue : (1u << bits) - 1u;
+            var v = (uint)rng.NextInt64() & mask;
             values[i] = v;
             widths[i] = bits;
             enc.WriteLiteral(v, bits);
@@ -176,7 +176,7 @@ public sealed class Vp8BoolCoderTests
         enc.Finish();
 
         var dec = new Vp8BoolDecoder(enc.WrittenBytes);
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             Assert.Equal(values[i], dec.ReadLiteral(widths[i]));
         }
@@ -192,11 +192,11 @@ public sealed class Vp8BoolCoderTests
         const int n = 5000;
         var values = new int[n];
         var widths = new int[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int bits = rng.Next(1, 16);
-            int magnitude = rng.Next(0, 1 << bits);
-            int v = rng.Next(0, 2) == 0 ? magnitude : -magnitude;
+            var bits = rng.Next(1, 16);
+            var magnitude = rng.Next(0, 1 << bits);
+            var v = rng.Next(0, 2) == 0 ? magnitude : -magnitude;
             values[i] = v;
             widths[i] = bits;
             enc.WriteSignedLiteral(v, bits);
@@ -205,9 +205,9 @@ public sealed class Vp8BoolCoderTests
         enc.Finish();
 
         var dec = new Vp8BoolDecoder(enc.WrittenBytes);
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int got = dec.ReadSignedLiteral(widths[i]);
+            var got = dec.ReadSignedLiteral(widths[i]);
             // -0 and +0 both encode to magnitude 0 + a sign bit; decode yields 0 either way.
             Assert.Equal(values[i] == 0 ? 0 : values[i], got == 0 ? 0 : got);
             Assert.Equal(Math.Abs(values[i]), Math.Abs(got));
@@ -225,26 +225,26 @@ public sealed class Vp8BoolCoderTests
         // Record a script of operations so the decoder can replay them identically.
         var ops = new List<(int kind, int a, uint b)>();
         const int n = 50_000;
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int kind = rng.Next(0, 3);
+            var kind = rng.Next(0, 3);
             switch (kind)
             {
                 case 0:
-                    int prob = rng.Next(1, 256);
-                    int bit = rng.Next(0, 2);
+                    var prob = rng.Next(1, 256);
+                    var bit = rng.Next(0, 2);
                     enc.WriteBool(prob, bit);
                     ops.Add((0, prob, (uint)bit));
                     break;
                 case 1:
-                    int width = rng.Next(1, 17);
-                    uint mask = (1u << width) - 1u;
-                    uint val = (uint)rng.Next() & mask;
+                    var width = rng.Next(1, 17);
+                    var mask = (1u << width) - 1u;
+                    var val = (uint)rng.Next() & mask;
                     enc.WriteLiteral(val, width);
                     ops.Add((1, width, val));
                     break;
                 default:
-                    bool flag = rng.Next(0, 2) == 1;
+                    var flag = rng.Next(0, 2) == 1;
                     enc.WriteFlag(flag);
                     ops.Add((2, 0, flag ? 1u : 0u));
                     break;

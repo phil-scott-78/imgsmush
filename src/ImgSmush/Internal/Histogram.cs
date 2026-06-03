@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using System.Runtime.InteropServices;
-using ImgSmush;
 
 namespace ImgSmush.Internal;
 
 /// <summary>
 /// Builds a weighted color histogram from an RGBA8 image (packing, posterization
-/// by speed, gamma expansion, premultiplication). Named <c>Histogram</c> per the
-/// project contract; corresponds to the spec's <c>HistogramBuilder</c>.
-/// See Spec 02.
+/// by speed, gamma expansion, premultiplication).
 /// </summary>
 internal static class Histogram
 {
@@ -38,55 +32,55 @@ internal static class Histogram
         in GammaLut gammaLut,
         IImportanceMap? importanceMap = null)
     {
-        int pixelCount = width * height;
+        var pixelCount = width * height;
         if (pixelCount <= 0 || rgba.Length < pixelCount * 4)
         {
             return [];
         }
 
-        int bitsDropped = BitsDroppedForSpeed(opts.Speed);
-        byte channelMask = (byte)(0xFF << bitsDropped);
+        var bitsDropped = BitsDroppedForSpeed(opts.Speed);
+        var channelMask = (byte)(0xFF << bitsDropped);
 
         // Cap the upfront capacity hint to avoid over-allocating for huge images.
-        int capacity = Math.Min(pixelCount, 1 << 20);
+        var capacity = Math.Min(pixelCount, 1 << 20);
         var counts = new Dictionary<uint, float>(capacity);
 
-        int stride = width * 4;
-        for (int row = 0; row < height; row++)
+        var stride = width * 4;
+        for (var row = 0; row < height; row++)
         {
-            ReadOnlySpan<byte> rowSpan = rgba.Slice(row * stride, stride);
-            for (int col = 0; col < width; col++)
+            var rowSpan = rgba.Slice(row * stride, stride);
+            for (var col = 0; col < width; col++)
             {
-                int p = col * 4;
+                var p = col * 4;
 
                 // Posterize first, then pack into a platform-independent key with
                 // R in the most-significant byte (explicit shifts, not a cast).
-                byte r = (byte)(rowSpan[p] & channelMask);
-                byte g = (byte)(rowSpan[p + 1] & channelMask);
-                byte b = (byte)(rowSpan[p + 2] & channelMask);
-                byte a = (byte)(rowSpan[p + 3] & channelMask);
+                var r = (byte)(rowSpan[p] & channelMask);
+                var g = (byte)(rowSpan[p + 1] & channelMask);
+                var b = (byte)(rowSpan[p + 2] & channelMask);
+                var a = (byte)(rowSpan[p + 3] & channelMask);
 
-                uint key = ((uint)r << 24) | ((uint)g << 16) | ((uint)b << 8) | a;
+                var key = ((uint)r << 24) | ((uint)g << 16) | ((uint)b << 8) | a;
 
-                float importance = importanceMap?.GetWeight(row, col) ?? 1f;
-                ref float slot = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, key, out _);
+                var importance = importanceMap?.GetWeight(row, col) ?? 1f;
+                ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, key, out _);
                 slot += importance;
             }
         }
 
         var histItems = new HistItem[counts.Count];
-        int i = 0;
-        foreach (KeyValuePair<uint, float> kvp in counts)
+        var i = 0;
+        foreach (var kvp in counts)
         {
-            uint key = kvp.Key;
-            float weight = kvp.Value;
+            var key = kvp.Key;
+            var weight = kvp.Value;
 
-            byte r = (byte)(key >> 24);
-            byte g = (byte)(key >> 16);
-            byte b = (byte)(key >> 8);
-            byte a = (byte)key;
+            var r = (byte)(key >> 24);
+            var g = (byte)(key >> 16);
+            var b = (byte)(key >> 8);
+            var a = (byte)key;
 
-            FPixel color = FPixel.FromRgba8(r, g, b, a, gammaLut);
+            var color = FPixel.FromRgba8(r, g, b, a, gammaLut);
             histItems[i++] = new HistItem
             {
                 Color = color,
@@ -99,14 +93,14 @@ internal static class Histogram
 
     /// <summary>
     /// Number of low-order bits dropped per channel for the given speed
-    /// (0..4). See Spec 02 §3.1. Tunable against the oracle.
+    /// (0..4). Tunable.
     /// </summary>
     /// <param name="speed">Speed setting, 1..10.</param>
     /// <returns>Bits dropped per channel, 0..4.</returns>
     public static int BitsDroppedForSpeed(int speed)
     {
-        // Spec 02 §3.1 mapping. Speed is clamped defensively so out-of-range
-        // callers still get a sane bucket count.
+        // Speed is clamped defensively so out-of-range callers still get a sane
+        // bucket count.
         return speed switch
         {
             <= 3 => 0,

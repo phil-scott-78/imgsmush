@@ -9,24 +9,19 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
-  <!--
-    ImgSmush: a clean-room, standalone, MIT-licensed pure-C# image color
-    quantizer and indexed-PNG encoder. Written solely from the specs in
-    docs/port-spec. Contains NO code derived from the GPL libimagequant /
-    imagequant sources. Deliberately has NO ProjectReference and NO
-    PackageReference - pure BCL only.
-  -->
+  <!-- Pure-C#, dependency-free image codec: 32-bit RGBA to indexed PNG and WebP.
+       No ProjectReference and no PackageReference - BCL only. -->
 
   <PropertyGroup>
     <PackageId>ImgSmush</PackageId>
     <Version>0.1.0</Version>
     <Authors>ImgSmush contributors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <Description>ImgSmush is a pure-C#, clean-room image codec with no native dependencies. It quantizes 32-bit RGBA into high-quality 8-bit palette (indexed) PNGs - median cut, k-means refinement, edge-aware Floyd-Steinberg dithering - and encodes WebP: lossy (VP8) with a lossless alpha channel, and lossless (VP8L). MIT licensed, zero-dependency, AOT-friendly.</Description>
+    <Description>ImgSmush is a pure-C# image codec with no native dependencies. It quantizes 32-bit RGBA into high-quality 8-bit palette (indexed) PNGs - median cut, k-means refinement, edge-aware Floyd-Steinberg dithering - and encodes WebP: lossy (VP8) with a lossless alpha channel, and lossless (VP8L). MIT licensed, zero-dependency, AOT-friendly.</Description>
     <PackageTags>webp;vp8;vp8l;quantization;palette;png;indexed;image;color;pngquant;dithering;lossy;lossless</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://github.com/phil-scott-78/PngSmush</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/phil-scott-78/PngSmush</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/phil-scott-78/imgsmush</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/phil-scott-78/imgsmush</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

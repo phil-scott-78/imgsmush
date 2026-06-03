@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 namespace ImgSmush;
 
@@ -49,9 +46,9 @@ public sealed class SmushOptions
     /// <returns>A new, range-validated <see cref="SmushOptions"/>.</returns>
     public SmushOptions Validated()
     {
-        int maxColors = Math.Clamp(MaxColors, 2, 256);
-        int minQuality = Math.Clamp(MinQuality, 0, 100);
-        int maxQuality = Math.Clamp(MaxQuality, 0, 100);
+        var maxColors = Math.Clamp(MaxColors, 2, 256);
+        var minQuality = Math.Clamp(MinQuality, 0, 100);
+        var maxQuality = Math.Clamp(MaxQuality, 0, 100);
 
         // Keep the quality window coherent: MinQuality must not exceed MaxQuality.
         if (minQuality > maxQuality)

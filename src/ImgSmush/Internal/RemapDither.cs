@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using System.Numerics;
 
@@ -16,8 +13,7 @@ namespace ImgSmush.Internal;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Clean-room implementation written from the public description of
-/// Floyd-Steinberg dithering and serpentine scanning. Key properties:
+/// Key properties:
 /// </para>
 /// <list type="bullet">
 /// <item>
@@ -86,7 +82,7 @@ internal static class RemapDither
         float ditheringLevel,
         in GammaLut gammaLut)
     {
-        int pixelCount = width * height;
+        var pixelCount = width * height;
         var indices = new byte[pixelCount];
         if (pixelCount == 0)
         {
@@ -104,27 +100,27 @@ internal static class RemapDither
         var curError = new Vector4[width];
         var nextError = new Vector4[width];
 
-        int stride = width * 4;
+        var stride = width * 4;
         var clampMin = new Vector4(-ErrorClamp);
         var clampMax = new Vector4(ErrorClamp);
 
-        for (int row = 0; row < height; row++)
+        for (var row = 0; row < height; row++)
         {
-            bool leftToRight = (row & 1) == 0;
-            ReadOnlySpan<byte> rowSpan = rgba.Slice(row * stride, stride);
-            int destBase = row * width;
+            var leftToRight = (row & 1) == 0;
+            var rowSpan = rgba.Slice(row * stride, stride);
+            var destBase = row * width;
 
             // Clear the next-row accumulator before we start diffusing into it.
             Array.Clear(nextError);
 
-            int startCol = leftToRight ? 0 : width - 1;
-            int endCol = leftToRight ? width : -1;
-            int step = leftToRight ? 1 : -1;
+            var startCol = leftToRight ? 0 : width - 1;
+            var endCol = leftToRight ? width : -1;
+            var step = leftToRight ? 1 : -1;
 
-            for (int col = startCol; col != endCol; col += step)
+            for (var col = startCol; col != endCol; col += step)
             {
-                int p = col * 4;
-                FPixel src = FPixel.FromRgba8(
+                var p = col * 4;
+                var src = FPixel.FromRgba8(
                     rowSpan[p], rowSpan[p + 1], rowSpan[p + 2], rowSpan[p + 3], gammaLut);
 
                 // Clamp the accumulated error at READ TIME (when it is consumed
@@ -133,10 +129,10 @@ internal static class RemapDither
                 // [-ErrorClamp, +ErrorClamp] bound is applied only to the value
                 // actually fed into the search, so it caps the visible halo/runaway
                 // without distorting how error is split across the FS kernel.
-                Vector4 accum = Vector4.Clamp(curError[col], clampMin, clampMax);
+                var accum = Vector4.Clamp(curError[col], clampMin, clampMax);
                 FPixel target = new(src.Value + accum);
 
-                (int idx, _) = nearestMap.Search(target);
+                (var idx, _) = nearestMap.Search(target);
                 indices[destBase + col] = (byte)idx;
 
                 // Quantization error = what we wanted minus what we picked. This is
@@ -144,18 +140,18 @@ internal static class RemapDither
                 // the ALPHA channel is diffused alongside RGB: error from picking a
                 // palette entry whose opacity differs is spread to neighbours just
                 // like color error, which keeps soft/antialiased alpha edges smooth.
-                Vector4 quantError = target.Value - palette[idx].Value;
+                var quantError = target.Value - palette[idx].Value;
 
                 // Modulate the pushed error by dither level and the edge weight so
                 // flat areas diffuse little and edges diffuse the full amount.
-                float strength = ditheringLevel * contrast.WeightAt(destBase + col);
-                Vector4 push = quantError * strength;
+                var strength = ditheringLevel * contrast.WeightAt(destBase + col);
+                var push = quantError * strength;
 
                 // Distribute with the FS kernel (denominator 16). On right-to-left
                 // rows the horizontal direction is mirrored so error always flows
                 // toward not-yet-processed pixels.
-                int fwdCol = col + step; // next pixel in scan direction
-                int backCol = col - step; // previous pixel (already processed)
+                var fwdCol = col + step; // next pixel in scan direction
+                var backCol = col - step; // previous pixel (already processed)
 
                 // 7/16 -> next pixel in scan direction (same row).
                 if ((uint)fwdCol < (uint)width)

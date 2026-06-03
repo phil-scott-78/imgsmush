@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room VP8 lossy encoder written from RFC 6386. The
-// INVERSE transforms are transcribed verbatim from RFC 6386 §14.3 (they define how
-// the decoder reconstructs pixels, so the encoder must reconstruct identically). The
-// matching FORWARD transforms are the encoder's own choice - any forward that
-// reconstructs well through dequant + the spec inverse is valid. libwebp / dwebp /
-// ImageSharp are black-box oracles only. See LICENSE.
 
 namespace ImgSmush.Internal.Webp;
 
@@ -26,25 +20,27 @@ internal static class Vp8Transform
     {
         Span<int> tmp = stackalloc int[16];
 
-        for (int i = 0; i < 4; i++)
+
+        for (
+var i = 0; i < 4; i++)
         {
-            int o = i * 4;
-            int a1 = (input[o + 0] + input[o + 3]) * 8;
-            int b1 = (input[o + 1] + input[o + 2]) * 8;
-            int c1 = (input[o + 1] - input[o + 2]) * 8;
-            int d1 = (input[o + 0] - input[o + 3]) * 8;
+            var o = i * 4;
+            var a1 = (input[o + 0] + input[o + 3]) * 8;
+            var b1 = (input[o + 1] + input[o + 2]) * 8;
+            var c1 = (input[o + 1] - input[o + 2]) * 8;
+            var d1 = (input[o + 0] - input[o + 3]) * 8;
             tmp[o + 0] = a1 + b1;
             tmp[o + 2] = a1 - b1;
             tmp[o + 1] = ((c1 * 2217) + (d1 * 5352) + 14500) >> 12;
             tmp[o + 3] = ((d1 * 2217) - (c1 * 5352) + 7500) >> 12;
         }
 
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 4; i++)
         {
-            int a1 = tmp[i + 0] + tmp[i + 12];
-            int b1 = tmp[i + 4] + tmp[i + 8];
-            int c1 = tmp[i + 4] - tmp[i + 8];
-            int d1 = tmp[i + 0] - tmp[i + 12];
+            var a1 = tmp[i + 0] + tmp[i + 12];
+            var b1 = tmp[i + 4] + tmp[i + 8];
+            var c1 = tmp[i + 4] - tmp[i + 8];
+            var d1 = tmp[i + 0] - tmp[i + 12];
             output[i + 0] = (a1 + b1 + 7) >> 4;
             output[i + 8] = (a1 - b1 + 7) >> 4;
             output[i + 4] = (((c1 * 2217) + (d1 * 5352) + 12000) >> 16) + (d1 != 0 ? 1 : 0);
@@ -59,23 +55,25 @@ internal static class Vp8Transform
     {
         Span<int> tmp = stackalloc int[16];
 
-        for (int i = 0; i < 4; i++)
+
+        for (
+var i = 0; i < 4; i++)
         {
-            int ip0 = input[i + 0];
-            int ip4 = input[i + 4];
-            int ip8 = input[i + 8];
-            int ip12 = input[i + 12];
+            var ip0 = input[i + 0];
+            var ip4 = input[i + 4];
+            var ip8 = input[i + 8];
+            var ip12 = input[i + 12];
 
-            int a1 = ip0 + ip8;
-            int b1 = ip0 - ip8;
+            var a1 = ip0 + ip8;
+            var b1 = ip0 - ip8;
 
-            int t1 = (ip4 * SinPi8Sqrt2) >> 16;
-            int t2 = ip12 + ((ip12 * CosPi8SqrtMinus1) >> 16);
-            int c1 = t1 - t2;
+            var t1 = (ip4 * SinPi8Sqrt2) >> 16;
+            var t2 = ip12 + ((ip12 * CosPi8SqrtMinus1) >> 16);
+            var c1 = t1 - t2;
 
             t1 = ip4 + ((ip4 * CosPi8SqrtMinus1) >> 16);
             t2 = (ip12 * SinPi8Sqrt2) >> 16;
-            int d1 = t1 + t2;
+            var d1 = t1 + t2;
 
             tmp[i + 0] = a1 + d1;
             tmp[i + 12] = a1 - d1;
@@ -83,24 +81,24 @@ internal static class Vp8Transform
             tmp[i + 8] = b1 - c1;
         }
 
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 4; i++)
         {
-            int o = i * 4;
-            int ip0 = tmp[o + 0];
-            int ip1 = tmp[o + 1];
-            int ip2 = tmp[o + 2];
-            int ip3 = tmp[o + 3];
+            var o = i * 4;
+            var ip0 = tmp[o + 0];
+            var ip1 = tmp[o + 1];
+            var ip2 = tmp[o + 2];
+            var ip3 = tmp[o + 3];
 
-            int a1 = ip0 + ip2;
-            int b1 = ip0 - ip2;
+            var a1 = ip0 + ip2;
+            var b1 = ip0 - ip2;
 
-            int t1 = (ip1 * SinPi8Sqrt2) >> 16;
-            int t2 = ip3 + ((ip3 * CosPi8SqrtMinus1) >> 16);
-            int c1 = t1 - t2;
+            var t1 = (ip1 * SinPi8Sqrt2) >> 16;
+            var t2 = ip3 + ((ip3 * CosPi8SqrtMinus1) >> 16);
+            var c1 = t1 - t2;
 
             t1 = ip1 + ((ip1 * CosPi8SqrtMinus1) >> 16);
             t2 = (ip3 * SinPi8Sqrt2) >> 16;
-            int d1 = t1 + t2;
+            var d1 = t1 + t2;
 
             output[o + 0] = (a1 + d1 + 4) >> 3;
             output[o + 3] = (a1 - d1 + 4) >> 3;
@@ -116,29 +114,31 @@ internal static class Vp8Transform
     {
         Span<int> tmp = stackalloc int[16];
 
-        for (int i = 0; i < 4; i++)
+
+        for (
+var i = 0; i < 4; i++)
         {
-            int o = i * 4;
-            int a1 = (input[o + 0] + input[o + 2]) * 4;
-            int d1 = (input[o + 1] + input[o + 3]) * 4;
-            int c1 = (input[o + 1] - input[o + 3]) * 4;
-            int b1 = (input[o + 0] - input[o + 2]) * 4;
+            var o = i * 4;
+            var a1 = (input[o + 0] + input[o + 2]) * 4;
+            var d1 = (input[o + 1] + input[o + 3]) * 4;
+            var c1 = (input[o + 1] - input[o + 3]) * 4;
+            var b1 = (input[o + 0] - input[o + 2]) * 4;
             tmp[o + 0] = a1 + d1 + (a1 != 0 ? 1 : 0);
             tmp[o + 1] = b1 + c1;
             tmp[o + 2] = b1 - c1;
             tmp[o + 3] = a1 - d1;
         }
 
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 4; i++)
         {
-            int a1 = tmp[i + 0] + tmp[i + 8];
-            int b1 = tmp[i + 4] + tmp[i + 12];
-            int c1 = tmp[i + 4] - tmp[i + 12];
-            int d1 = tmp[i + 0] - tmp[i + 8];
-            int a2 = a1 + b1;
-            int b2 = d1 + c1;
-            int c2 = d1 - c1;
-            int d2 = a1 - b1;
+            var a1 = tmp[i + 0] + tmp[i + 8];
+            var b1 = tmp[i + 4] + tmp[i + 12];
+            var c1 = tmp[i + 4] - tmp[i + 12];
+            var d1 = tmp[i + 0] - tmp[i + 8];
+            var a2 = a1 + b1;
+            var b2 = d1 + c1;
+            var c2 = d1 - c1;
+            var d2 = a1 - b1;
             output[i + 0] = (a2 + 3) >> 3;
             output[i + 4] = (b2 + 3) >> 3;
             output[i + 8] = (c2 + 3) >> 3;
@@ -153,29 +153,31 @@ internal static class Vp8Transform
     {
         Span<int> tmp = stackalloc int[16];
 
-        for (int i = 0; i < 4; i++)
+
+        for (
+var i = 0; i < 4; i++)
         {
-            int a1 = input[i + 0] + input[i + 12];
-            int b1 = input[i + 4] + input[i + 8];
-            int c1 = input[i + 4] - input[i + 8];
-            int d1 = input[i + 0] - input[i + 12];
+            var a1 = input[i + 0] + input[i + 12];
+            var b1 = input[i + 4] + input[i + 8];
+            var c1 = input[i + 4] - input[i + 8];
+            var d1 = input[i + 0] - input[i + 12];
             tmp[i + 0] = a1 + b1;
             tmp[i + 4] = c1 + d1;
             tmp[i + 8] = a1 - b1;
             tmp[i + 12] = d1 - c1;
         }
 
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 4; i++)
         {
-            int o = i * 4;
-            int a1 = tmp[o + 0] + tmp[o + 3];
-            int b1 = tmp[o + 1] + tmp[o + 2];
-            int c1 = tmp[o + 1] - tmp[o + 2];
-            int d1 = tmp[o + 0] - tmp[o + 3];
-            int a2 = a1 + b1;
-            int b2 = c1 + d1;
-            int c2 = a1 - b1;
-            int d2 = d1 - c1;
+            var o = i * 4;
+            var a1 = tmp[o + 0] + tmp[o + 3];
+            var b1 = tmp[o + 1] + tmp[o + 2];
+            var c1 = tmp[o + 1] - tmp[o + 2];
+            var d1 = tmp[o + 0] - tmp[o + 3];
+            var a2 = a1 + b1;
+            var b2 = c1 + d1;
+            var c2 = a1 - b1;
+            var d2 = d1 - c1;
             output[o + 0] = (a2 + 3) >> 3;
             output[o + 1] = (b2 + 3) >> 3;
             output[o + 2] = (c2 + 3) >> 3;

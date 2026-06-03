@@ -30,7 +30,7 @@ internal sealed class Vp8lDecoder
     {
         var r = new Vp8lBitReader(vp8l);
 
-        int signature = (int)r.ReadBits(8);
+        var signature = (int)r.ReadBits(8);
         if (signature != 0x2F)
         {
             throw new InvalidOperationException($"Bad VP8L signature 0x{signature:X2}.");
@@ -39,7 +39,7 @@ internal sealed class Vp8lDecoder
         Width = (int)r.ReadBits(14) + 1;
         Height = (int)r.ReadBits(14) + 1;
         AlphaIsUsed = r.ReadBits(1) != 0;
-        int version = (int)r.ReadBits(3);
+        var version = (int)r.ReadBits(3);
         if (version != 0)
         {
             throw new InvalidOperationException($"Unsupported VP8L version {version}.");
@@ -47,32 +47,32 @@ internal sealed class Vp8lDecoder
 
         // Transforms (level 0 only).
         uint[]? palette = null;
-        int bundleBits = 0;
+        var bundleBits = 0;
         while (r.ReadBits(1) != 0)
         {
-            int type = (int)r.ReadBits(2);
+            var type = (int)r.ReadBits(2);
             if (type != ColorIndexingTransform)
             {
                 throw new NotSupportedException($"Transform type {type} not handled by the baseline decoder.");
             }
 
-            int colorCount = (int)r.ReadBits(8) + 1;
+            var colorCount = (int)r.ReadBits(8) + 1;
             bundleBits = colorCount <= 2 ? 3 : colorCount <= 4 ? 2 : colorCount <= 16 ? 1 : 0;
-            uint[] delta = DecodeEntropyImage(r, colorCount, colorCount, allowMetaHuffman: false);
+            var delta = DecodeEntropyImage(r, colorCount, colorCount, allowMetaHuffman: false);
             palette = new uint[colorCount];
             palette[0] = delta[0];
-            for (int i = 1; i < colorCount; i++)
+            for (var i = 1; i < colorCount; i++)
             {
                 palette[i] = AddArgb(palette[i - 1], delta[i]);
             }
         }
 
-        long pixelCount = (long)Width * Height;
+        var pixelCount = (long)Width * Height;
         var rgba = new byte[pixelCount * 4];
 
         if (palette is null)
         {
-            uint[] main = DecodeEntropyImage(r, (int)pixelCount, Width, allowMetaHuffman: true);
+            var main = DecodeEntropyImage(r, (int)pixelCount, Width, allowMetaHuffman: true);
             for (long i = 0; i < pixelCount; i++)
             {
                 Store(rgba, (int)(i * 4), main[i]);
@@ -81,22 +81,22 @@ internal sealed class Vp8lDecoder
             return rgba;
         }
 
-        int pixelsPerPacked = 1 << bundleBits;
-        int bitsPerIndex = 8 >> bundleBits;
-        int indexMask = (1 << bitsPerIndex) - 1;
-        int packedWidth = (Width + pixelsPerPacked - 1) >> bundleBits;
-        uint[] packed = DecodeEntropyImage(r, packedWidth * Height, packedWidth, allowMetaHuffman: true);
+        var pixelsPerPacked = 1 << bundleBits;
+        var bitsPerIndex = 8 >> bundleBits;
+        var indexMask = (1 << bitsPerIndex) - 1;
+        var packedWidth = (Width + pixelsPerPacked - 1) >> bundleBits;
+        var packed = DecodeEntropyImage(r, packedWidth * Height, packedWidth, allowMetaHuffman: true);
 
-        for (int y = 0; y < Height; y++)
+        for (var y = 0; y < Height; y++)
         {
-            int packedRowBase = y * packedWidth;
-            int rowBase = y * Width;
-            for (int x = 0; x < Width; x++)
+            var packedRowBase = y * packedWidth;
+            var rowBase = y * Width;
+            for (var x = 0; x < Width; x++)
             {
-                int c = x >> bundleBits;
-                int sub = x & (pixelsPerPacked - 1);
-                int green = (int)((packed[packedRowBase + c] >> 8) & 0xFF);
-                int idx = (green >> (sub * bitsPerIndex)) & indexMask;
+                var c = x >> bundleBits;
+                var sub = x & (pixelsPerPacked - 1);
+                var green = (int)((packed[packedRowBase + c] >> 8) & 0xFF);
+                var idx = (green >> (sub * bitsPerIndex)) & indexMask;
                 Store(rgba, (rowBase + x) * 4, palette[idx]);
             }
         }
@@ -124,32 +124,32 @@ internal sealed class Vp8lDecoder
             throw new NotSupportedException("Meta-Huffman not handled by the baseline decoder.");
         }
 
-        CanonicalDecoder green = ReadHuffmanCode(r, GreenAlphabetSize);
-        CanonicalDecoder red = ReadHuffmanCode(r, 256);
-        CanonicalDecoder blue = ReadHuffmanCode(r, 256);
-        CanonicalDecoder alpha = ReadHuffmanCode(r, 256);
-        CanonicalDecoder distance = ReadHuffmanCode(r, 40);
+        var green = ReadHuffmanCode(r, GreenAlphabetSize);
+        var red = ReadHuffmanCode(r, 256);
+        var blue = ReadHuffmanCode(r, 256);
+        var alpha = ReadHuffmanCode(r, 256);
+        var distance = ReadHuffmanCode(r, 40);
 
         var argb = new uint[count];
-        int pos = 0;
+        var pos = 0;
         while (pos < count)
         {
-            int g = green.Decode(r);
+            var g = green.Decode(r);
             if (g < 256)
             {
-                int rr = red.Decode(r);
-                int bb = blue.Decode(r);
-                int aa = alpha.Decode(r);
+                var rr = red.Decode(r);
+                var bb = blue.Decode(r);
+                var aa = alpha.Decode(r);
                 argb[pos++] = ((uint)aa << 24) | ((uint)rr << 16) | ((uint)g << 8) | (uint)bb;
             }
             else
             {
-                int lengthCode = g - 256;
-                int length = Vp8lLz77.PrefixValue(lengthCode, (int)r.ReadBits(Vp8lLz77.PrefixExtraBits(lengthCode)));
-                int distCode = distance.Decode(r);
-                int distanceValue = Vp8lLz77.PrefixValue(distCode, (int)r.ReadBits(Vp8lLz77.PrefixExtraBits(distCode)));
-                int dist = Vp8lLz77.PlaneValueToDistance(distanceValue, xsize);
-                for (int k = 0; k < length; k++)
+                var lengthCode = g - 256;
+                var length = Vp8lLz77.PrefixValue(lengthCode, (int)r.ReadBits(Vp8lLz77.PrefixExtraBits(lengthCode)));
+                var distCode = distance.Decode(r);
+                var distanceValue = Vp8lLz77.PrefixValue(distCode, (int)r.ReadBits(Vp8lLz77.PrefixExtraBits(distCode)));
+                var dist = Vp8lLz77.PlaneValueToDistance(distanceValue, xsize);
+                for (var k = 0; k < length; k++)
                 {
                     argb[pos] = argb[pos - dist];
                     pos++;
@@ -162,10 +162,10 @@ internal sealed class Vp8lDecoder
 
     private static uint AddArgb(uint x, uint y)
     {
-        byte a = (byte)((x >> 24) + (y >> 24));
-        byte r = (byte)((x >> 16) + (y >> 16));
-        byte g = (byte)((x >> 8) + (y >> 8));
-        byte b = (byte)(x + y);
+        var a = (byte)((x >> 24) + (y >> 24));
+        var r = (byte)((x >> 16) + (y >> 16));
+        var g = (byte)((x >> 8) + (y >> 8));
+        var b = (byte)(x + y);
         return ((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | b;
     }
 
@@ -173,27 +173,27 @@ internal sealed class Vp8lDecoder
     {
         var lengths = new byte[alphabetSize];
 
-        bool simple = r.ReadBits(1) != 0;
+        var simple = r.ReadBits(1) != 0;
         if (simple)
         {
-            int numSymbols = (int)r.ReadBits(1) + 1;
-            bool first8 = r.ReadBits(1) != 0;
-            int symbol0 = (int)r.ReadBits(first8 ? 8 : 1);
+            var numSymbols = (int)r.ReadBits(1) + 1;
+            var first8 = r.ReadBits(1) != 0;
+            var symbol0 = (int)r.ReadBits(first8 ? 8 : 1);
             if (numSymbols == 1)
             {
                 // Single-symbol code: decodes with zero bits.
                 return CanonicalDecoder.Single(symbol0);
             }
 
-            int symbol1 = (int)r.ReadBits(8);
+            var symbol1 = (int)r.ReadBits(8);
             lengths[symbol0] = 1;
             lengths[symbol1] = 1;
             return new CanonicalDecoder(lengths);
         }
 
         var clLengths = new byte[19];
-        int numCodeLengths = (int)r.ReadBits(4) + 4;
-        for (int i = 0; i < numCodeLengths; i++)
+        var numCodeLengths = (int)r.ReadBits(4) + 4;
+        for (var i = 0; i < numCodeLengths; i++)
         {
             clLengths[CodeLengthCodeOrder[i]] = (byte)r.ReadBits(3);
         }
@@ -203,7 +203,7 @@ internal sealed class Vp8lDecoder
         int maxSymbol;
         if (r.ReadBits(1) != 0)
         {
-            int lengthNbits = 2 + (2 * (int)r.ReadBits(3));
+            var lengthNbits = 2 + (2 * (int)r.ReadBits(3));
             maxSymbol = 2 + (int)r.ReadBits(lengthNbits);
         }
         else
@@ -211,11 +211,11 @@ internal sealed class Vp8lDecoder
             maxSymbol = alphabetSize;
         }
 
-        int symbol = 0;
-        int prev = 8;
+        var symbol = 0;
+        var prev = 8;
         while (symbol < alphabetSize && maxSymbol-- > 0)
         {
-            int clSym = clDecoder.Decode(r);
+            var clSym = clDecoder.Decode(r);
             if (clSym < 16)
             {
                 lengths[symbol++] = (byte)clSym;
@@ -262,8 +262,8 @@ internal sealed class Vp8lDecoder
 
         internal CanonicalDecoder(byte[] lengths)
         {
-            ushort[] canonical = CanonicalHuffman.BuildCanonicalCodes(lengths);
-            for (int s = 0; s < lengths.Length; s++)
+            var canonical = CanonicalHuffman.BuildCanonicalCodes(lengths);
+            for (var s = 0; s < lengths.Length; s++)
             {
                 if (lengths[s] != 0)
                 {
@@ -287,11 +287,11 @@ internal sealed class Vp8lDecoder
                 return _single; // zero-bit code
             }
 
-            int code = 0;
-            for (int len = 1; len <= _maxLen; len++)
+            var code = 0;
+            for (var len = 1; len <= _maxLen; len++)
             {
                 code = (code << 1) | r.ReadBit();
-                if (_map.TryGetValue((len << 16) | code, out int sym))
+                if (_map.TryGetValue((len << 16) | code, out var sym))
                 {
                     return sym;
                 }

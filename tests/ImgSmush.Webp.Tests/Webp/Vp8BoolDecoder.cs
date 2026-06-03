@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// TEST-ONLY clean-room VP8 boolean decoder (RFC 6386 §7.2). It exists purely to
-// verify the ImgSmush Vp8BoolEncoder via round-trip; it is never shipped in the
-// library. Written from the RFC, independent of the encoder's code path, so that
-// agreement between the two is real evidence of bitstream correctness.
+// TEST-ONLY VP8 boolean decoder (RFC 6386 §7.2). It exists purely to verify the
+// ImgSmush Vp8BoolEncoder via round-trip; it is never shipped in the library. It
+// is independent of the encoder's code path, so agreement between the two is real
+// evidence of bitstream correctness.
 
 namespace ImgSmush.Webp.Tests.Webp;
 
@@ -24,16 +24,16 @@ internal sealed class Vp8BoolDecoder
         _in = data.ToArray();
         _range = 255;
         _bitCount = 0;
-        uint b0 = NextByte();
-        uint b1 = NextByte();
+        var b0 = NextByte();
+        var b1 = NextByte();
         _value = (b0 << 8) | b1;
     }
 
     /// <summary>Decodes one boolean against probability <paramref name="prob"/> (RFC §7.2 <c>read_bool</c>).</summary>
     internal int ReadBool(int prob)
     {
-        uint split = 1u + (((_range - 1u) * (uint)prob) >> 8);
-        uint bigSplit = split << 8;
+        var split = 1u + (((_range - 1u) * (uint)prob) >> 8);
+        var bigSplit = split << 8;
 
         int ret;
         if (_value >= bigSplit)
@@ -67,7 +67,7 @@ internal sealed class Vp8BoolDecoder
     internal uint ReadLiteral(int numBits)
     {
         uint v = 0;
-        for (int i = 0; i < numBits; i++)
+        for (var i = 0; i < numBits; i++)
         {
             v = (v << 1) | (uint)ReadBool(128);
         }
@@ -77,7 +77,7 @@ internal sealed class Vp8BoolDecoder
 
     internal int ReadSignedLiteral(int magnitudeBits)
     {
-        int magnitude = (int)ReadLiteral(magnitudeBits);
+        var magnitude = (int)ReadLiteral(magnitudeBits);
         return ReadBool(128) != 0 ? -magnitude : magnitude;
     }
 
