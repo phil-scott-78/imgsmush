@@ -3,17 +3,18 @@ name: Deploy WebDemo
 # Publish the Blazor WebAssembly demo (samples/ImgSmush.WebDemo) to GitHub Pages.
 # Triggers:
 #   - push to main that touches the demo or the engine it bundles
-#   - any v* tag (release) - paths/branches filters are NOT applied to tag pushes,
-#     so a release always redeploys the demo even if the tag commit didn't touch it
-#   - manual dispatch
+#   - manual dispatch (use to force a redeploy for a release whose commit didn't
+#     touch the paths below)
+#
+# No v* tag trigger: the github-pages environment permits only the default branch,
+# so a tag push would fail the deploy step. Release commits land on main and touch
+# src/ImgSmush/**, so the main push already redeploys the demo on release.
 on:
   push:
     branches: [ main ]
     paths:
       - 'samples/ImgSmush.WebDemo/**'
       - 'src/ImgSmush/**'        # the demo bundles the engine; redeploy when it changes
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
