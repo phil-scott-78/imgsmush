@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using ImgSmush.Internal;
 using ImgSmush.Internal.Webp;
@@ -93,7 +90,7 @@ public sealed class SmushResult
     /// <returns>The encoded lossless WebP file bytes.</returns>
     public byte[] EncodeWebpLossless()
     {
-        byte[] vp8l = Vp8lEncoder.EncodeColorIndexed(Palette, IndexedPixels, Width, Height);
+        var vp8l = Vp8lEncoder.EncodeColorIndexed(Palette, IndexedPixels, Width, Height);
         return WebpContainerWriter.EncodeLossless(vp8l, Width, Height);
     }
 

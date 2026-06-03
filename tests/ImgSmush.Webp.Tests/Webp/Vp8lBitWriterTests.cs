@@ -46,11 +46,11 @@ public sealed class Vp8lBitWriterTests
         var widths = new int[n];
 
         var w = new Vp8lBitWriter();
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int bits = rng.Next(0, 33);
-            uint mask = bits == 0 ? 0u : (bits == 32 ? uint.MaxValue : (1u << bits) - 1u);
-            uint v = (uint)rng.NextInt64() & mask;
+            var bits = rng.Next(0, 33);
+            var mask = bits == 0 ? 0u : (bits == 32 ? uint.MaxValue : (1u << bits) - 1u);
+            var v = (uint)rng.NextInt64() & mask;
             values[i] = v;
             widths[i] = bits;
             w.PutBits(v, bits);
@@ -59,7 +59,7 @@ public sealed class Vp8lBitWriterTests
         w.AlignByte();
 
         var r = new Vp8lBitReader(w.WrittenBytes);
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             Assert.Equal(values[i], r.ReadBits(widths[i]));
         }

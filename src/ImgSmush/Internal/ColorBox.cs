@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using System.Numerics;
 
@@ -10,7 +7,7 @@ namespace ImgSmush.Internal;
 /// <summary>
 /// One bucket in the median-cut tree: a slice <c>[Start, Start+Length)</c> of a
 /// shared <see cref="HistItem"/> array. All fields are derived from the slice
-/// content via <see cref="Compute(HistItem[], int, int)"/>. See Spec 03 §2.2.
+/// content via <see cref="Compute(HistItem[], int, int)"/>.
 /// </summary>
 internal struct ColorBox
 {
@@ -40,7 +37,7 @@ internal struct ColorBox
 
     /// <summary>
     /// Scalar used to select the next box to split:
-    /// <c>maxChannelWeightedVariance * TotalWeight</c>. See Spec 03 §3.4.
+    /// <c>maxChannelWeightedVariance * TotalWeight</c>.
     /// </summary>
     public float SplitPriority;
 
@@ -67,16 +64,15 @@ internal struct ColorBox
             return box;
         }
 
-        int end = start + length;
+        var end = start + length;
 
-        // First pass: weighted centroid (double accumulators for precision, per
-        // Spec 03 §3.2).
+        // First pass: weighted centroid (double accumulators for precision).
         double wR = 0, wG = 0, wB = 0, wA = 0, tw = 0;
-        for (int i = start; i < end; i++)
+        for (var i = start; i < end; i++)
         {
-            ref readonly HistItem item = ref items[i];
+            ref readonly var item = ref items[i];
             double w = item.Weight;
-            Vector4 c = item.Color.Value;
+            var c = item.Color.Value;
             tw += w;
             wR += w * c.X;
             wG += w * c.Y;
@@ -86,24 +82,24 @@ internal struct ColorBox
 
         if (tw <= 0.0)
         {
-            // Pathological: zero total weight. Treat as unsplittable (Spec 03 §3.1).
+            // Pathological: zero total weight. Treat as unsplittable.
             box.TotalWeight = 0f;
             box.Centroid = new FPixel(Vector4.Zero);
             return box;
         }
 
-        float cR = (float)(wR / tw);
-        float cG = (float)(wG / tw);
-        float cB = (float)(wB / tw);
-        float cA = (float)(wA / tw);
+        var cR = (float)(wR / tw);
+        var cG = (float)(wG / tw);
+        var cB = (float)(wB / tw);
+        var cA = (float)(wA / tw);
 
-        // Second pass: per-channel population weighted variance (Spec 03 §3.3).
+        // Second pass: per-channel population weighted variance.
         double vR = 0, vG = 0, vB = 0, vA = 0;
-        for (int i = start; i < end; i++)
+        for (var i = start; i < end; i++)
         {
-            ref readonly HistItem item = ref items[i];
+            ref readonly var item = ref items[i];
             double w = item.Weight;
-            Vector4 c = item.Color.Value;
+            var c = item.Color.Value;
             double dR = c.X - cR;
             double dG = c.Y - cG;
             double dB = c.Z - cB;
@@ -122,11 +118,22 @@ internal struct ColorBox
         box.WeightedVarA = (float)(vA / tw);
 
         // SplitPriority = maxChannelWeightedVariance * TotalWeight (exponent 1.0
-        // on weight, our tunable choice per Spec 03 §3.4).
-        float maxVar = box.WeightedVarR;
-        if (box.WeightedVarG > maxVar) maxVar = box.WeightedVarG;
-        if (box.WeightedVarB > maxVar) maxVar = box.WeightedVarB;
-        if (box.WeightedVarA > maxVar) maxVar = box.WeightedVarA;
+        // on weight, our tunable choice).
+        var maxVar = box.WeightedVarR;
+        if (box.WeightedVarG > maxVar)
+        {
+            maxVar = box.WeightedVarG;
+        }
+
+        if (box.WeightedVarB > maxVar)
+        {
+            maxVar = box.WeightedVarB;
+        }
+
+        if (box.WeightedVarA > maxVar)
+        {
+            maxVar = box.WeightedVarA;
+        }
 
         box.SplitPriority = length > 1 ? maxVar * box.TotalWeight : 0f;
         return box;
@@ -146,8 +153,8 @@ internal struct ColorBox
     {
         get
         {
-            int best = 0;
-            float bestVar = WeightedVarR;
+            var best = 0;
+            var bestVar = WeightedVarR;
             if (WeightedVarG > bestVar) { bestVar = WeightedVarG; best = 1; }
             if (WeightedVarB > bestVar) { bestVar = WeightedVarB; best = 2; }
             if (WeightedVarA > bestVar) { bestVar = WeightedVarA; best = 3; }

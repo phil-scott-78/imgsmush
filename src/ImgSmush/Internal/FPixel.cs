@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using System.Numerics;
 
@@ -13,9 +10,8 @@ namespace ImgSmush.Internal;
 /// <c>(X, Y, Z, W) = (R, G, B, A)</c>. RGB are gamma-corrected; A is linear
 /// opacity in <c>[0, 1]</c>. By default RGB are kept STRAIGHT (not premultiplied)
 /// because straight-RGB palette selection preserves colour resolution in low-alpha
-/// regions and matches the oracle on heavy-alpha images; the legacy premultiplied
-/// behaviour is still available via <see cref="EngineTuning.PremultiplyAlpha"/>.
-/// See Spec 01.
+/// regions; the legacy premultiplied behaviour is still available via
+/// <see cref="EngineTuning.PremultiplyAlpha"/>.
 /// </summary>
 internal readonly struct FPixel
 {
@@ -63,30 +59,29 @@ internal readonly struct FPixel
     /// <returns>The premultiplied, gamma-corrected internal pixel.</returns>
     public static FPixel FromRgba8(byte r, byte g, byte b, byte a, in GammaLut lut)
     {
-        ReadOnlySpan<float> forward = lut.Forward;
-        float aLinear = a / 255f;
+        var forward = lut.Forward;
+        var aLinear = a / 255f;
 
-        // Gamma-expand RGB. By default premultiply by linear alpha (Phase-1
-        // behaviour); under the experimental straight-alpha calibration mode keep
+        // Gamma-expand RGB. Optionally premultiply by linear alpha; by default keep
         // the gamma-corrected RGB straight so low-alpha pixels retain full RGB
         // resolution. Alpha stays linear either way.
-        float scale = EngineTuning.PremultiplyAlpha ? aLinear : 1f;
-        float rPm = forward[r] * scale;
-        float gPm = forward[g] * scale;
-        float bPm = forward[b] * scale;
+        var scale = EngineTuning.PremultiplyAlpha ? aLinear : 1f;
+        var rPm = forward[r] * scale;
+        var gPm = forward[g] * scale;
+        var bPm = forward[b] * scale;
 
         return new FPixel(rPm, gPm, bPm, aLinear);
     }
 
     /// <summary>
     /// Converts this premultiplied internal pixel back to an 8-bit RGBA value
-    /// (un-premultiply, inverse gamma, round/clamp). See Spec 01 §1.4.
+    /// (un-premultiply, inverse gamma, round/clamp).
     /// </summary>
     /// <param name="lut">Gamma look-up tables for the active gamma.</param>
     /// <returns>The 8-bit RGBA palette color.</returns>
     public Rgba8 ToRgba8(in GammaLut lut)
     {
-        float a = Value.W;
+        var a = Value.W;
 
         // Fully (or near-fully) transparent -> canonical transparent black.
         if (a < 1e-6f)
@@ -98,13 +93,13 @@ internal readonly struct FPixel
         // through the inverse gamma path. Under premultiplied mode divide out
         // alpha; under straight mode the stored channels are already straight.
         // Alpha is linear.
-        float inv = EngineTuning.PremultiplyAlpha ? 1f / a : 1f;
-        byte r = lut.InverseChannel(Value.X * inv);
-        byte g = lut.InverseChannel(Value.Y * inv);
-        byte b = lut.InverseChannel(Value.Z * inv);
+        var inv = EngineTuning.PremultiplyAlpha ? 1f / a : 1f;
+        var r = lut.InverseChannel(Value.X * inv);
+        var g = lut.InverseChannel(Value.Y * inv);
+        var b = lut.InverseChannel(Value.Z * inv);
 
-        float aScaled = MathF.Round(Math.Clamp(a, 0f, 1f) * 255f, MidpointRounding.AwayFromZero);
-        byte aByte = (byte)aScaled;
+        var aScaled = MathF.Round(Math.Clamp(a, 0f, 1f) * 255f, MidpointRounding.AwayFromZero);
+        var aByte = (byte)aScaled;
 
         return new Rgba8(r, g, b, aByte);
     }
@@ -121,7 +116,7 @@ internal readonly struct FPixel
     /// the metric CONSISTENT across the nearest-color search, the k-means
     /// assignment + error, the feedback error, and the final remap: all of them
     /// call <see cref="Diff"/> / <see cref="ColorDifference"/>, so flipping the
-    /// switch flips all four together. See Spec 01 §3.
+    /// switch flips all four together.
     /// </remarks>
     /// <param name="other">The pixel to compare against.</param>
     /// <returns>A non-negative squared-difference scalar.</returns>
@@ -135,27 +130,27 @@ internal readonly struct FPixel
     /// <summary>
     /// Perceptual color difference to <paramref name="other"/>: the worst-case
     /// (over-black vs. over-white) squared per-channel difference summed over R,
-    /// G, B. The Phase-1 default metric. See Spec 01 §3.
+    /// G, B. The default metric.
     /// </summary>
     /// <param name="other">The pixel to compare against.</param>
     /// <returns>A non-negative squared-difference scalar.</returns>
     public float ColorDifferencePerceptual(FPixel other)
     {
-        Vector4 p = Value;
-        Vector4 q = other.Value;
+        var p = Value;
+        var q = other.Value;
 
         // alphaDiff is added to every RGB channel of the over-black difference to
         // form the over-white difference; alpha's own slot stays zero so it is
-        // not double-counted (see Spec 01 §3.4).
-        float alphaDiff = q.W - p.W;
+        // not double-counted.
+        var alphaDiff = q.W - p.W;
         Vector4 alphaDiffVec = new(alphaDiff, alphaDiff, alphaDiff, 0f);
 
-        Vector4 blackDiff = p - q;                    // composited over black
-        Vector4 whiteDiff = blackDiff + alphaDiffVec; // composited over white
+        var blackDiff = p - q;                    // composited over black
+        var whiteDiff = blackDiff + alphaDiffVec; // composited over white
 
-        Vector4 sqBlack = blackDiff * blackDiff;
-        Vector4 sqWhite = whiteDiff * whiteDiff;
-        Vector4 worst = Vector4.Max(sqBlack, sqWhite);
+        var sqBlack = blackDiff * blackDiff;
+        var sqWhite = whiteDiff * whiteDiff;
+        var worst = Vector4.Max(sqBlack, sqWhite);
 
         // Sum only R, G, B; the alpha penalty is embedded in the white term.
         return worst.X + worst.Y + worst.Z;

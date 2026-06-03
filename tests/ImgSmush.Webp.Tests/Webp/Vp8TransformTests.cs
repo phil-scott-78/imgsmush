@@ -13,8 +13,8 @@ public sealed class Vp8TransformTests
 {
     private static int MaxAbsDiff(ReadOnlySpan<int> a, ReadOnlySpan<int> b)
     {
-        int max = 0;
-        for (int i = 0; i < a.Length; i++)
+        var max = 0;
+        for (var i = 0; i < a.Length; i++)
         {
             max = Math.Max(max, Math.Abs(a[i] - b[i]));
         }
@@ -30,8 +30,8 @@ public sealed class Vp8TransformTests
         Span<int> outp = stackalloc int[16];
         Vp8Transform.InverseDct(coeffs, outp);
 
-        int v = outp[0];
-        for (int i = 1; i < 16; i++)
+        var v = outp[0];
+        for (var i = 1; i < 16; i++)
         {
             Assert.Equal(v, outp[i]);
         }
@@ -43,7 +43,7 @@ public sealed class Vp8TransformTests
     public void ForwardDct_OfFlatBlock_IsDcDominated()
     {
         Span<int> input = stackalloc int[16];
-        for (int i = 0; i < 16; i++)
+        for (var i = 0; i < 16; i++)
         {
             input[i] = 47;
         }
@@ -53,7 +53,7 @@ public sealed class Vp8TransformTests
 
         // The fixed-point forward DCT leaves only tiny rounding residue on the AC
         // terms of a flat block; DC carries essentially all the energy.
-        for (int i = 1; i < 16; i++)
+        for (var i = 1; i < 16; i++)
         {
             Assert.True(Math.Abs(coeffs[i]) <= 3, $"AC coeff {i} = {coeffs[i]} too large for a flat block");
         }
@@ -72,9 +72,9 @@ public sealed class Vp8TransformTests
         Span<int> coeffs = stackalloc int[16];
         Span<int> output = stackalloc int[16];
 
-        for (int trial = 0; trial < 2000; trial++)
+        for (var trial = 0; trial < 2000; trial++)
         {
-            for (int i = 0; i < 16; i++)
+            for (var i = 0; i < 16; i++)
             {
                 input[i] = rng.Next(-255, 256); // residual range
             }
@@ -95,9 +95,9 @@ public sealed class Vp8TransformTests
         Span<int> coeffs = stackalloc int[16];
         Span<int> output = stackalloc int[16];
 
-        for (int trial = 0; trial < 2000; trial++)
+        for (var trial = 0; trial < 2000; trial++)
         {
-            for (int i = 0; i < 16; i++)
+            for (var i = 0; i < 16; i++)
             {
                 input[i] = rng.Next(-2048, 2048); // DC coefficient range
             }
@@ -111,7 +111,7 @@ public sealed class Vp8TransformTests
     [Fact]
     public void Quant_ForBaseIndex_MatchesSpecAtBoundaries()
     {
-        Vp8Quant q0 = Vp8Quant.ForBaseIndex(0);
+        var q0 = Vp8Quant.ForBaseIndex(0);
         Assert.Equal(4, q0.Y1Dc);
         Assert.Equal(4, q0.Y1Ac);
         Assert.Equal(8, q0.Y2Dc);
@@ -119,7 +119,7 @@ public sealed class Vp8TransformTests
         Assert.Equal(4, q0.UvDc);
         Assert.Equal(4, q0.UvAc);
 
-        Vp8Quant q127 = Vp8Quant.ForBaseIndex(127);
+        var q127 = Vp8Quant.ForBaseIndex(127);
         Assert.Equal(157, q127.Y1Dc);
         Assert.Equal(284, q127.Y1Ac);
         Assert.Equal(314, q127.Y2Dc);
@@ -143,11 +143,11 @@ public sealed class Vp8TransformTests
     public void Quantize_Dequantize_RoundTripsWithinStep(int step)
     {
         var rng = new Random(step);
-        for (int t = 0; t < 5000; t++)
+        for (var t = 0; t < 5000; t++)
         {
-            int c = rng.Next(-4000, 4001);
-            int level = Vp8Quant.Quantize(c, step);
-            int dq = Vp8Quant.Dequantize(level, step);
+            var c = rng.Next(-4000, 4001);
+            var level = Vp8Quant.Quantize(c, step);
+            var dq = Vp8Quant.Dequantize(level, step);
             Assert.True(Math.Abs(c - dq) <= step, $"|{c} - {dq}| > {step}");
             // Sign preserved (or zero).
             if (level != 0)

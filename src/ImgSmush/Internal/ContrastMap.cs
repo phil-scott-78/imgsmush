@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 namespace ImgSmush.Internal;
 
@@ -13,8 +10,7 @@ namespace ImgSmush.Internal;
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is an original clean-room design, not derived from any GPL source. The
-/// measure is a cheap luminance-gradient magnitude:
+/// The measure is a cheap luminance-gradient magnitude:
 /// </para>
 /// <para>
 /// <b>Approximation note.</b> The "luminance" here is deliberately computed in
@@ -23,12 +19,6 @@ namespace ImgSmush.Internal;
 /// linear-light values. Perceptually-correct luma would weight LINEAR light, but
 /// this map only needs a cheap, monotonic edge/detail signal to gate dither
 /// strength, so the gamma-space approximation is intentional and sufficient.
-/// </para>
-/// <para>
-/// <b>Clean-room record.</b> The two tuning constants below
-/// (<see cref="EdgeReference"/> and <see cref="Floor"/>) were chosen by
-/// independent visual inspection of the dithered output on the test corpus, NOT
-/// derived from or fitted against the native GPL oracle.
 /// </para>
 /// <list type="number">
 /// <item>
@@ -62,16 +52,13 @@ internal sealed class ContrastMap : IImportanceMap
     /// <summary>
     /// Luminance gradient magnitude (in <c>[0, 1]</c> luminance units) at which
     /// the edge response saturates to <c>1.0</c>. A smaller value makes the map
-    /// reach full strength on weaker edges. Tunable. Chosen by independent visual
-    /// inspection for the clean-room record, NOT fitted against the oracle.
+    /// reach full strength on weaker edges. Tunable.
     /// </summary>
     private const float EdgeReference = 0.18f;
 
     /// <summary>
     /// Minimum edge weight applied everywhere, so flat-but-banded regions (e.g.
-    /// smooth gradients) still receive a little dithering. Tunable. Chosen by
-    /// independent visual inspection for the clean-room record, NOT fitted against
-    /// the oracle.
+    /// smooth gradients) still receive a little dithering. Tunable.
     /// </summary>
     private const float Floor = 0.30f;
 
@@ -93,53 +80,53 @@ internal sealed class ContrastMap : IImportanceMap
     public ContrastMap(ReadOnlySpan<byte> rgba, int width, int height, in GammaLut lut)
     {
         _width = width;
-        int pixelCount = width * height;
+        var pixelCount = width * height;
         _weight = new float[pixelCount];
         if (pixelCount == 0)
         {
             return;
         }
 
-        ReadOnlySpan<float> forward = lut.Forward;
+        var forward = lut.Forward;
 
         // Pass 1: per-pixel luminance in [0,1]. Computed in GAMMA space (the
         // Rec. 601 weights are applied to lut.Forward[...] gamma-corrected
         // channels, not linear light) -- a deliberate approximation; see the
         // type remarks. Scaled by alpha so transparent regions read low-contrast.
         var lum = new float[pixelCount];
-        for (int p = 0; p < pixelCount; p++)
+        for (var p = 0; p < pixelCount; p++)
         {
-            int o = p * 4;
-            float a = rgba[o + 3] / 255f;
-            float l = (LumaR * forward[rgba[o]]) +
+            var o = p * 4;
+            var a = rgba[o + 3] / 255f;
+            var l = (LumaR * forward[rgba[o]]) +
                       (LumaG * forward[rgba[o + 1]]) +
                       (LumaB * forward[rgba[o + 2]]);
             lum[p] = l * a;
         }
 
         // Pass 2: forward-difference gradient magnitude -> response curve.
-        for (int y = 0; y < height; y++)
+        for (var y = 0; y < height; y++)
         {
-            int rowBase = y * width;
-            int downBase = (y + 1 < height ? y + 1 : y) * width;
-            for (int x = 0; x < width; x++)
+            var rowBase = y * width;
+            var downBase = (y + 1 < height ? y + 1 : y) * width;
+            for (var x = 0; x < width; x++)
             {
-                int here = rowBase + x;
-                int right = rowBase + (x + 1 < width ? x + 1 : x);
-                int down = downBase + x;
+                var here = rowBase + x;
+                var right = rowBase + (x + 1 < width ? x + 1 : x);
+                var down = downBase + x;
 
-                float gx = MathF.Abs(lum[right] - lum[here]);
-                float gy = MathF.Abs(lum[down] - lum[here]);
-                float grad = gx + gy;
+                var gx = MathF.Abs(lum[right] - lum[here]);
+                var gy = MathF.Abs(lum[down] - lum[here]);
+                var grad = gx + gy;
 
                 // Linear ramp to EdgeReference, then clamp; apply the floor.
-                float edge = grad / EdgeReference;
+                var edge = grad / EdgeReference;
                 if (edge > 1f)
                 {
                     edge = 1f;
                 }
 
-                float w = Floor + ((1f - Floor) * edge);
+                var w = Floor + ((1f - Floor) * edge);
                 _weight[here] = w;
             }
         }

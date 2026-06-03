@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 using System.Numerics;
 
 namespace ImgSmush.Internal;
 
 /// <summary>
-/// Per-palette-entry accumulator used during a k-means iteration. See Spec 04
-/// §3.3.
+/// Per-palette-entry accumulator used during a k-means iteration.
 /// </summary>
 internal struct KMeansBucket
 {
@@ -22,8 +18,7 @@ internal struct KMeansBucket
 
 /// <summary>
 /// Runs Lloyd's k-means (Voronoi) iterations over the histogram, refining the
-/// palette in-place. Named <c>KMeans</c> per the project contract; corresponds
-/// to the spec's <c>KMeansRefinement</c>. See Spec 04 §3.
+/// palette in-place.
 /// </summary>
 internal static class KMeans
 {
@@ -50,7 +45,7 @@ internal static class KMeans
         HistItem[] histogram,
         int iterations)
     {
-        int paletteSize = palette.Length;
+        var paletteSize = palette.Length;
         if (paletteSize == 0 || histogram.Length == 0 || iterations <= 0)
         {
             // Nothing to refine: compute the current error if we have both, else 0.
@@ -68,13 +63,13 @@ internal static class KMeans
         var current = new FPixel[paletteSize];
         palette.CopyTo(current);
 
-        float prevError = float.PositiveInfinity;
+        var prevError = float.PositiveInfinity;
 
         // Track the best (lowest-error) palette seen so iteration never makes
         // the result worse than where it started.
         var bestPalette = new FPixel[paletteSize];
         Array.Copy(current, bestPalette, paletteSize);
-        float bestError = float.PositiveInfinity;
+        var bestError = float.PositiveInfinity;
 
         // Reused across iterations: one NearestMap (rebuilt in place each pass)
         // and one global bucket accumulator, so steady-state iteration allocates
@@ -82,16 +77,16 @@ internal static class KMeans
         var map = new NearestMap(current);
         var globalBuckets = new KMeansBucket[paletteSize];
 
-        for (int iter = 0; iter < iterations; iter++)
+        for (var iter = 0; iter < iterations; iter++)
         {
             if (iter > 0)
             {
                 map.Rebuild(current);
             }
 
-            // Assignment + accumulation (Spec 04 §3.1 steps 1-2). The error for
+            // Assignment + accumulation. The error for
             // THIS palette is measured during the same pass.
-            float error = Accumulate(histogram, map, globalBuckets);
+            var error = Accumulate(histogram, map, globalBuckets);
 
             if (error < bestError)
             {
@@ -99,35 +94,31 @@ internal static class KMeans
                 Array.Copy(current, bestPalette, paletteSize);
             }
 
-            // Update step (Spec 04 §3.5): recompute centroids as the
+            // Update step: recompute centroids as the
             // WEIGHTED ARITHMETIC (Euclidean) MEAN of the members assigned to
-            // each entry; keep unassigned entries unchanged (§3.4).
+            // each entry; keep unassigned entries unchanged.
             //
-            // NOTE ON THE DEFAULT METRIC SPLIT (measured-best, not arbitrary):
-            // assignment above (NearestMap.Search via Accumulate) uses the
-            // default KMeansMetric.Perceptual distance, while this update step is
-            // always a plain Euclidean mean. That hybrid -- Perceptual ASSIGNMENT
-            // + Euclidean MEAN UPDATE -- is the MEASURED-BEST configuration: in
-            // calibration against the oracle, switching the assignment distance to
-            // full Euclidean (a fully-consistent Lloyd iteration) regressed the
-            // Alpha corpus. Selecting KMeansMetric.Euclidean makes BOTH halves
-            // Euclidean and so yields a fully-consistent Lloyd iteration (the mean
-            // minimizes the same Euclidean objective the assignment uses); the
-            // baked default keeps Perceptual assignment because it scores better
-            // overall.
-            for (int i = 0; i < paletteSize; i++)
+            // NOTE ON THE DEFAULT METRIC SPLIT: assignment above (NearestMap.Search
+            // via Accumulate) uses the default KMeansMetric.Perceptual distance,
+            // while this update step is always a plain Euclidean mean. That hybrid --
+            // Perceptual ASSIGNMENT + Euclidean MEAN UPDATE -- is the default because
+            // it gives the best results overall. Selecting KMeansMetric.Euclidean
+            // makes BOTH halves Euclidean, yielding a fully-consistent Lloyd
+            // iteration (the mean minimizes the same Euclidean objective the
+            // assignment uses).
+            for (var i = 0; i < paletteSize; i++)
             {
-                ref KMeansBucket b = ref globalBuckets[i];
+                ref var b = ref globalBuckets[i];
                 if (b.TotalWeight > 0f)
                 {
                     current[i] = new FPixel(b.WeightedSum / b.TotalWeight);
                 }
             }
 
-            // Early termination on relative convergence (Spec 04 §3.2).
-            if (prevError != float.PositiveInfinity && prevError > 0f)
+            // Early termination on relative convergence.
+            if (!float.IsPositiveInfinity(prevError) && prevError > 0f)
             {
-                float relChange = MathF.Abs(error - prevError) / prevError;
+                var relChange = MathF.Abs(error - prevError) / prevError;
                 if (relChange < ConvergenceTolerance)
                 {
                     prevError = error;
@@ -141,7 +132,7 @@ internal static class KMeans
         // After the final update the palette has moved; measure that palette too
         // so we never return a palette whose error we did not actually compute.
         map.Rebuild(current);
-        float finalError = ComputeError(histogram, map);
+        var finalError = ComputeError(histogram, map);
         if (finalError < bestError)
         {
             bestError = finalError;
@@ -153,13 +144,13 @@ internal static class KMeans
     }
 
     /// <summary>
-    /// Maps Speed (1..10) to a Lloyd iteration count. See Spec 04 §3.2.
+    /// Maps Speed (1..10) to a Lloyd iteration count.
     /// </summary>
     /// <param name="speed">Speed setting, 1..10.</param>
     /// <returns>The iteration count.</returns>
     public static int IterationsForSpeed(int speed)
     {
-        // Spec 04 §3.2 table. Speed is clamped defensively.
+        // Speed is clamped defensively.
         return Math.Clamp(speed, 1, 10) switch
         {
             1 => 16,
@@ -185,18 +176,18 @@ internal static class KMeans
         NearestMap map,
         KMeansBucket[] globalBuckets)
     {
-        int paletteSize = globalBuckets.Length;
+        var paletteSize = globalBuckets.Length;
         Array.Clear(globalBuckets);
 
         if (histogram.Length < ParallelThreshold)
         {
-            // Sequential path for small histograms (Spec 04 §4.2).
+            // Sequential path for small histograms.
             double err = 0;
-            for (int i = 0; i < histogram.Length; i++)
+            for (var i = 0; i < histogram.Length; i++)
             {
-                ref readonly HistItem item = ref histogram[i];
-                (int idx, float dist) = map.Search(item.Color);
-                ref KMeansBucket b = ref globalBuckets[idx];
+                ref readonly var item = ref histogram[i];
+                (var idx, var dist) = map.Search(item.Color);
+                ref var b = ref globalBuckets[idx];
                 b.WeightedSum += item.Color.Value * item.Weight;
                 b.TotalWeight += item.Weight;
                 err += (double)item.Weight * dist;
@@ -205,21 +196,21 @@ internal static class KMeans
             return (float)err;
         }
 
-        // Parallel path (Spec 04 §4.2): per-thread accumulators merged once per
+        // Parallel path: per-thread accumulators merged once per
         // thread under a single lock. The histogram is captured directly (it is
         // already a heap array), so no per-pass ToArray() copy is needed.
         object lockObj = new();
         double totalError = 0;
 
-        System.Threading.Tasks.Parallel.For(
+        Parallel.For(
             0,
             histogram.Length,
             () => (Buckets: new KMeansBucket[paletteSize], Error: 0.0),
             (i, _, local) =>
             {
                 ref readonly HistItem item = ref histogram[i];
-                (int idx, float dist) = map.Search(item.Color);
-                ref KMeansBucket b = ref local.Buckets[idx];
+                (var idx, var dist) = map.Search(item.Color);
+                ref var b = ref local.Buckets[idx];
                 b.WeightedSum += item.Color.Value * item.Weight;
                 b.TotalWeight += item.Weight;
                 local.Error += (double)item.Weight * dist;
@@ -229,7 +220,7 @@ internal static class KMeans
             {
                 lock (lockObj)
                 {
-                    for (int i = 0; i < paletteSize; i++)
+                    for (var i = 0; i < paletteSize; i++)
                     {
                         globalBuckets[i].WeightedSum += local.Buckets[i].WeightedSum;
                         globalBuckets[i].TotalWeight += local.Buckets[i].TotalWeight;
@@ -245,15 +236,14 @@ internal static class KMeans
     /// <summary>
     /// Computes the total weighted squared error of <paramref name="histogram"/>
     /// against a fixed nearest-color map (single assignment pass, no update).
-    /// See Spec 04 §3.6.
     /// </summary>
     internal static float ComputeError(ReadOnlySpan<HistItem> histogram, NearestMap map)
     {
         double err = 0;
-        for (int i = 0; i < histogram.Length; i++)
+        for (var i = 0; i < histogram.Length; i++)
         {
-            ref readonly HistItem item = ref histogram[i];
-            (_, float dist) = map.Search(item.Color);
+            ref readonly var item = ref histogram[i];
+            (_, var dist) = map.Search(item.Color);
             err += (double)item.Weight * dist;
         }
 
@@ -267,26 +257,22 @@ internal static class KMeans
     /// quality SCORE, never for palette selection.
     /// </summary>
     /// <remarks>
-    /// CLEAN-ROOM / CALIBRATION NOTE: the engine now selects palettes in straight
-    /// (non-premultiplied) RGB, which preserves colour resolution in transparent
-    /// regions and closed the heavy-alpha palette-MSE gap against the oracle. A
-    /// side effect is that straight-RGB colour errors in fully-transparent pixels
-    /// (perceptually invisible) inflate the raw weighted error and so depressed the
-    /// reported quality for alpha-heavy images. Weighting each item's error by its
-    /// alpha discounts those invisible errors, which by BLACK-BOX comparison
-    /// restores the reported quality to within a couple of points of the oracle's
-    /// on the alpha corpus while leaving fully-opaque images (alpha == 1) bit-for-
-    /// bit unchanged. No oracle source was read; the alpha weighting is the obvious
-    /// perceptual discount, validated purely by comparing reported numbers.
+    /// The engine selects palettes in straight (non-premultiplied) RGB, which
+    /// preserves colour resolution in transparent regions. A side effect is that
+    /// straight-RGB colour errors in fully-transparent pixels (perceptually
+    /// invisible) inflate the raw weighted error and would depress the reported
+    /// quality for alpha-heavy images. Weighting each item's error by its alpha
+    /// discounts those invisible errors, leaving fully-opaque images (alpha == 1)
+    /// unchanged.
     /// </remarks>
     internal static float ComputeAlphaWeightedError(
         ReadOnlySpan<HistItem> histogram, NearestMap map)
     {
         double err = 0;
-        for (int i = 0; i < histogram.Length; i++)
+        for (var i = 0; i < histogram.Length; i++)
         {
-            ref readonly HistItem item = ref histogram[i];
-            (_, float dist) = map.Search(item.Color);
+            ref readonly var item = ref histogram[i];
+            (_, var dist) = map.Search(item.Color);
             err += (double)item.Weight * dist * item.Color.A;
         }
 

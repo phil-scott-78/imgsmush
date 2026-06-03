@@ -1,26 +1,33 @@
 # ImgSmush
 
-A fast, MIT-licensed, dependency-free **pure-C#** image codec: it turns 32-bit
-**RGBA** images into great-looking 8-bit **palette (indexed) PNGs** and into
-**WebP** — **lossy** (VP8) with a lossless alpha channel, or **lossless** (VP8L).
-No native binaries, no P/Invoke — just managed BCL code.
+A fast, MIT-licensed, dependency-free **pure-C#** image codec. It turns 32-bit
+**RGBA** pixels into great-looking 8-bit **indexed PNGs** and **WebP** (lossy VP8
+with a lossless alpha channel, or lossless VP8L), downscales in linear light, and
+can generate a whole **responsive image set** from a single original. No native
+binaries, no P/Invoke — just managed BCL code, so it runs anywhere .NET runs,
+right down to the browser via WebAssembly.
+
+**▶ Live demo:** **[phil-scott-78.github.io/imgsmush](https://phil-scott-78.github.io/imgsmush/)**
+— the library AOT-compiled to WebAssembly, quantizing and encoding entirely in your
+browser (no server, no upload).
 
 ## Highlights
 
-- **100% managed.** Pure BCL, no native dependencies, no `ProjectReference` or
-  `PackageReference`. AOT-compatible (`IsAotCompatible`).
+- **100% managed & portable.** Pure BCL — no native binaries, no P/Invoke, no NuGet
+  dependencies. AOT-compatible, and runs anywhere .NET runs, including the browser
+  (WebAssembly — see the live demo above).
 - **Multi-target.** Builds for **.NET 8** and **.NET 10**.
-- **Quality pipeline.** Perceptual **median cut** for the initial palette,
-  **k-means** (Voronoi) refinement, and **edge-aware Floyd–Steinberg** dithering
-  that keeps flat regions clean while dithering edges.
-- **Real indexed PNGs.** Writes standards-compliant palette PNGs with a `PLTE`
-  chunk (and `tRNS` when the palette has transparency).
-- **WebP, from scratch.** A clean-room **VP8** lossy encoder (intra key frames,
-  boolean coder, DCT/WHT, intra prediction) plus a **VP8L** lossless encoder
-  (predictor/color-indexing transforms, LZ77, canonical Huffman) and the RIFF
-  container — lossy images carry a losslessly-compressed alpha plane.
-- **MIT licensed.** Permissive, ship it anywhere — the one .NET WebP encoder that is
-  MIT, pure-managed, and zero-dependency.
+- **Indexed PNG.** Standards-compliant 8-bit palette PNGs (`PLTE`, plus `tRNS` when
+  the palette has transparency).
+- **WebP.** Lossy (VP8) with a losslessly-compressed alpha channel, or fully
+  lossless (VP8L) — a rare MIT, pure-managed, zero-dependency .NET WebP encoder.
+- **Responsive sets.** One call resizes + converts + smushes an original into a
+  series of sizes for a `<picture>` element, downscaling in **linear light** with
+  premultiplied alpha (correct brightness, no colour bleed) and quantizing each size
+  from full-resolution pixels.
+- **Great quality.** Perceptual palette selection with edge-aware dithering, tuned
+  against [libimagequant](https://pngquant.org/lib/) as a black-box test oracle.
+- **MIT licensed.** Permissive — ship it anywhere.
 
 ## Install
 
@@ -49,13 +56,10 @@ SmushResult result = Smush.Quantize(rgba, w, h, new SmushOptions
 
 Console.WriteLine($"{result.ColorCount} colors, quality {result.Quality}");
 
-byte[] palette = result.Palette;        // RGBA, 4 bytes per color
-byte[] indices = result.IndexedPixels;  // one palette index per pixel
-
-// 2a) Write an indexed PNG straight from the result.
+// 2a) Write an indexed PNG straight from the result...
 result.SavePng("out.png");
 
-// 2b) ...or one-shot to PNG bytes (uses default options here).
+// 2b) ...or one-shot to PNG bytes.
 byte[] png = Smush.ToPng(rgba, w, h);
 
 // 3) Or encode WebP: lossy (VP8) with a lossless alpha channel...
@@ -64,9 +68,56 @@ byte[] webpLossy = Smush.ToWebp(rgba, w, h, new WebpOptions { Quality = 80 });
 // ...lossless WebP (VP8L)...
 byte[] webpLossless = Smush.ToWebp(rgba, w, h, new WebpOptions { Lossless = true });
 
-// ...or a lossless WebP straight from a quantized palette (often smaller than the PNG).
+// ...or a lossless WebP straight from the quantized palette (often smaller than the PNG).
 byte[] webpPalette = result.EncodeWebpLossless();
 ```
+
+## Responsive image sets
+
+Generating several sizes of the same image for a responsive `<picture>` element?
+Hand ImgSmush the original once and let it resize → convert → smush in a single
+pass. Because it still has the full-resolution original, it downscales in **linear
+light** with premultiplied alpha (correct brightness, no colour bleed from
+transparent pixels) and quantizes each size from fresh pixels instead of re-crushing
+an already-quantized image.
+
+```csharp
+using ImgSmush;
+
+byte[] rgba = LoadRgbaSomehow(out int w, out int h);   // bring your own decoder
+
+ResponsiveSet set = Smush.GenerateResponsiveSet(rgba, w, h, new ResponsiveOptions
+{
+    Format = ResponsiveFormat.WebpLossy,
+    Webp   = new WebpOptions { Quality = 80 },
+    Targets =
+    {
+        ResponsiveTarget.Original("original"),               // native size
+        ResponsiveTarget.Width("xl", 1920),                  // height follows aspect ratio
+        ResponsiveTarget.Width("lg", 1280),
+        ResponsiveTarget.Width("md", 768),
+        ResponsiveTarget.Width("sm", 320, webp: new WebpOptions { Quality = 65 }), // per-variant override
+    },
+});
+
+foreach (ResponsiveVariant v in set.Variants)
+    Console.WriteLine($"{v.Name}: {v.Width}x{v.Height} {v.Format} {v.ByteLength} bytes");
+
+set.SaveAll("dist/img");          // writes {name}-{w}x{h}.{ext}; you build the <picture>
+byte[] mdBytes = set["md"].Bytes; // or take the bytes directly
+```
+
+- **No upscaling.** A target larger than the source is produced at native size
+  (`IsClamped = true`) or skipped (`UpscalePolicy.Skip`, listed in
+  `set.SkippedTargets`) — so always emit each variant's *actual* `Width`/`Height`.
+- **Shared palette** (on by default) keeps colours stable across breakpoints for PNG
+  and lossless WebP; it has no effect on lossy WebP.
+- **Auto-tune** (on by default) gives small thumbnails fewer colours at the best
+  quality; explicit per-variant options always win.
+- **Metadata, not markup.** The set returns bytes plus per-variant metadata; building
+  `srcset` / `<picture>` is intentionally left to you.
+- Just need a resize? `Smush.Resize(rgba, w, h, targetW, targetH, filter)` returns a
+  downscaled RGBA buffer (downscale only, in linear light).
 
 ## API
 
@@ -74,40 +125,37 @@ byte[] webpPalette = result.EncodeWebpLossless();
 | --- | --- |
 | `Smush.Quantize(rgba, w, h, options?)` | Quantize RGBA → `SmushResult`. |
 | `Smush.ToPng(rgba, w, h, options?)` | Quantize and return indexed-PNG bytes. |
-| `Smush.ToWebp(rgba, w, h, webpOptions?)` | Encode WebP: lossy (VP8) + lossless alpha, or lossless (VP8L). |
-| `SmushOptions` | `MaxColors` (2..256), `MinQuality` (0..100), `MaxQuality` (0..100), `Speed` (1=best..10=fastest), `DitheringLevel` (0..1), `Gamma` (0 = engine default). |
+| `Smush.ToWebp(rgba, w, h, webpOptions?)` | Encode WebP — lossy (VP8 + lossless alpha) or lossless (VP8L). |
+| `Smush.Resize(rgba, w, h, targetW, targetH, filter?)` | Linear-light, premultiplied-alpha downscale → RGBA bytes (downscale only). |
+| `Smush.GenerateResponsiveSet(rgba, w, h, responsiveOptions)` | Resize + convert + smush one original into many sizes → `ResponsiveSet`. |
+| `SmushOptions` | `MaxColors` (2..256), `MinQuality`/`MaxQuality` (0..100), `Speed` (1 = best..10 = fastest), `DitheringLevel` (0..1), `Gamma` (0 = default). |
 | `WebpOptions` | `Lossless` (bool), `Quality` (0..100, lossy). |
-| `SmushResult` | `Palette`, `IndexedPixels`, `ColorCount`, `Width`, `Height`, `Quality`. |
-| `SmushResult.EncodePng()` / `.SavePng(path)` | Encode/write an indexed PNG. |
-| `SmushResult.EncodeWebpLossless()` / `.SaveWebpLossless(path)` | Encode/write a lossless WebP from the palette (VP8L color-indexing). |
+| `SmushResult` | `Palette`, `IndexedPixels`, `ColorCount`, `Width`, `Height`, `Quality`; `EncodePng()`/`SavePng(path)`, `EncodeWebpLossless()`/`SaveWebpLossless(path)`. |
+| `ResponsiveOptions` | `Targets`, `Format`, base `Quantize`/`Webp`, `Upscale`, `Filter`, `SharedPalette`, `AutoTune`, `Parallel`. |
+| `ResponsiveTarget` | `Width` / `Height` / `Box` / `Original` factories; optional `density` (DPR) + per-variant `Quantize`/`Webp`/`Format` overrides. |
+| `ResponsiveSet` | `Variants`, `SkippedTargets`, `this[name]` / `TryGet`, `SaveAll(dir, template?)`. |
+| `ResponsiveVariant` | `Bytes`, actual `Width`/`Height`, `Format`, `ByteLength`, `IsClamped`, `ColorCount?`, `Quality?`, `Save(path)`. |
+| `ResampleFilter` | `Box`, `Triangle`, `CatmullRom`, `Mitchell` (default), `Lanczos2`, `Lanczos3`. |
+| `ResponsiveFormat` / `UpscalePolicy` / `ResponsiveFit` | `Png`/`WebpLossy`/`WebpLossless` · `ClampToSource`/`Skip` · `Width`/`Height`/`Box`. |
 | `SmushException` | Thrown when constraints can't be met; carries a `QuantizationFailureReason` (e.g. `QualityBelowMinimum`). |
 
-`SmushOptions.Validated()` returns a copy with every field clamped to its valid
-range; the quantizer applies it automatically, and a `null` options argument
-uses the defaults.
+`SmushOptions.Validated()` / `WebpOptions.Validated()` / `ResponsiveOptions.Validated()`
+each return a copy with every field clamped to its valid range; the methods apply it
+automatically, and a `null` options argument uses the defaults.
 
-## Quality & provenance
+## How it works
 
-ImgSmush is a **clean-room reimplementation** of well-known image-quantization
-techniques — **median cut**, **k-means / Voronoi iteration**, **vantage-point
-(VP-tree) nearest-color search**, and **Floyd–Steinberg error diffusion** — built
-solely from the design specs in [`docs/port-spec`](docs/port-spec) and general
-public descriptions of these algorithms.
+ImgSmush is a **clean-room implementation** — it ships **no GPL code** and has **no
+native dependency**. The quantizer (perceptual median cut, k-means refinement,
+vantage-point nearest-color search, edge-aware Floyd–Steinberg dithering) and the
+WebP encoders (VP8, VP8L, and the RIFF container) are written solely from public
+specifications — for WebP, **RFC 6386** (VP8), the **WebP Lossless Bitstream
+Specification** (VP8L), and the **WebP Container Specification**.
 
-During development, output quality was validated by differential testing against
-[libimagequant](https://pngquant.org/lib/) used **purely as an external black-box
-test oracle** — feeding both engines the same images and comparing results. In
-rough terms, ImgSmush **matches or beats** the oracle on fully opaque images and
-lands **slightly behind** on images with heavy alpha/transparency. ImgSmush
-itself **ships no GPL code and has no native dependency.**
-
-The **WebP** encoders are likewise clean-room, written solely from the published
-specifications — **RFC 6386** (VP8), the **WebP Lossless Bitstream Specification**
-(VP8L), and the **WebP Container Specification** — with
-[ImageSharp](https://github.com/SixLabors/ImageSharp) (Apache-2.0, v2) and libwebp
-used **only as black-box decode oracles** in the test suite, never as a source.
-Every encoder output is verified by decoding it back: lossless and alpha round-trip
-**exactly**, and lossy output decodes to high PSNR in an independent decoder.
+Output is validated by differential testing: [libimagequant](https://pngquant.org/lib/)
+and [ImageSharp](https://github.com/SixLabors/ImageSharp) / libwebp are used **only as
+black-box decode/quality oracles** in the test suite, never as a source. Lossless and
+alpha round-trip exactly; lossy decodes to high PSNR in an independent decoder.
 
 ## License
 
@@ -121,7 +169,3 @@ Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 dotnet build ImgSmush.slnx -c Debug
 dotnet test  ImgSmush.slnx -c Debug
 ```
-
-The algorithm design — color/gamma handling, histogram, median cut, k-means and
-nearest-color search, remap and PNG encoding — is documented spec-by-spec in
-[`docs/port-spec`](docs/port-spec).

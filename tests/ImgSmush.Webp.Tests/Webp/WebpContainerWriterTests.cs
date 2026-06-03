@@ -19,17 +19,17 @@ public sealed class WebpContainerWriterTests
         Assert.True(file.Length >= 12, "file shorter than RIFF header");
         Assert.Equal("RIFF", Encoding.ASCII.GetString(file, 0, 4));
 
-        uint sizeField = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(4, 4));
+        var sizeField = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(4, 4));
         // File Size field counts everything after it (i.e. total length - 8).
         Assert.Equal((uint)(file.Length - 8), sizeField);
 
-        string form = Encoding.ASCII.GetString(file, 8, 4);
+        var form = Encoding.ASCII.GetString(file, 8, 4);
         var chunks = new List<Chunk>();
-        int pos = 12;
+        var pos = 12;
         while (pos + 8 <= file.Length)
         {
-            string fourCc = Encoding.ASCII.GetString(file, pos, 4);
-            int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(pos + 4, 4));
+            var fourCc = Encoding.ASCII.GetString(file, pos, 4);
+            var size = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(pos + 4, 4));
             pos += 8;
             Assert.True(pos + size <= file.Length, "chunk payload overruns file");
             var payload = file.AsSpan(pos, size).ToArray();
@@ -51,7 +51,7 @@ public sealed class WebpContainerWriterTests
     public void EncodeLossless_EmitsSingleVp8LChunk()
     {
         byte[] vp8l = { 0x2F, 0x11, 0x22, 0x33, 0x44 }; // 5 bytes (odd -> forces a pad)
-        byte[] file = WebpContainerWriter.EncodeLossless(vp8l, 16, 9);
+        var file = WebpContainerWriter.EncodeLossless(vp8l, 16, 9);
 
         var (form, chunks) = ParseRiff(file);
         Assert.Equal("WEBP", form);
@@ -66,7 +66,7 @@ public sealed class WebpContainerWriterTests
     public void EncodeLossy_Opaque_EmitsSingleVp8Chunk_NoVp8X()
     {
         byte[] vp8 = { 1, 2, 3, 4, 5, 6 };
-        byte[] file = WebpContainerWriter.EncodeLossy(vp8, ReadOnlySpan<byte>.Empty, 32, 24);
+        var file = WebpContainerWriter.EncodeLossy(vp8, ReadOnlySpan<byte>.Empty, 32, 24);
 
         var (form, chunks) = ParseRiff(file);
         Assert.Equal("WEBP", form);
@@ -83,7 +83,7 @@ public sealed class WebpContainerWriterTests
         const int width = 200;
         const int height = 100;
 
-        byte[] file = WebpContainerWriter.EncodeLossy(vp8, alph, width, height);
+        var file = WebpContainerWriter.EncodeLossy(vp8, alph, width, height);
         var (form, chunks) = ParseRiff(file);
 
         Assert.Equal("WEBP", form);
@@ -92,7 +92,7 @@ public sealed class WebpContainerWriterTests
         Assert.Equal("ALPH", chunks[1].FourCc);
         Assert.Equal("VP8 ", chunks[2].FourCc);
 
-        byte[] vp8x = chunks[0].Payload;
+        var vp8x = chunks[0].Payload;
         Assert.Equal(10, vp8x.Length);
         Assert.Equal(0x10, vp8x[0]);        // only the Alpha (L) flag set
         Assert.Equal(0, vp8x[1]);           // reserved
@@ -117,7 +117,7 @@ public sealed class WebpContainerWriterTests
     [Fact]
     public void MaxDimensions_AreAccepted()
     {
-        byte[] file = WebpContainerWriter.EncodeLossless(new byte[] { 0x2F }, 16384, 16384);
+        var file = WebpContainerWriter.EncodeLossless(new byte[] { 0x2F }, 16384, 16384);
         var (_, chunks) = ParseRiff(file);
         Assert.Single(chunks);
     }

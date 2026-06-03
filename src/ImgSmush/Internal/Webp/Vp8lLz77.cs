@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room WebP encoder written from the published specs
-// (WebP Lossless Bitstream Specification §5.2). The prefix-code formulas and the
-// 120-entry distance map come straight from the spec text; the hash-chain match
-// finder is a standard LZ technique. libwebp / dwebp / ImageSharp are black-box
-// oracles only. See LICENSE.
 
 using System.Collections.Generic;
 
@@ -69,7 +64,7 @@ internal static class Vp8lLz77
     /// </summary>
     internal static List<Token> Parse(ReadOnlySpan<uint> argb, int xsize, int maxChain)
     {
-        int n = argb.Length;
+        var n = argb.Length;
         var tokens = new List<Token>();
         if (n == 0)
         {
@@ -78,36 +73,36 @@ internal static class Vp8lLz77
 
         Dictionary<int, int> distanceToCode = BuildDistanceToCode(xsize);
 
-        int hashSize = 1 << HashBits;
+        var hashSize = 1 << HashBits;
         var head = new int[hashSize];
-        for (int i = 0; i < hashSize; i++)
+        for (var i = 0; i < hashSize; i++)
         {
             head[i] = -1;
         }
 
         var prev = new int[n];
-        int maxRawDistance = MaxDistanceValue - 121; // so distance value (D + 120) stays <= 2^20
+        var maxRawDistance = MaxDistanceValue - 121; // so distance value (D + 120) stays <= 2^20
 
-        int pos = 0;
+        var pos = 0;
         while (pos < n)
         {
-            int bestLen = 0;
-            int bestDist = 0;
+            var bestLen = 0;
+            var bestDist = 0;
             if (pos + 3 < n)
             {
-                int h = Hash(argb, pos);
-                int candidate = head[h];
-                int chain = 0;
-                int maxLen = Math.Min(MaxCopyLength, n - pos);
+                var h = Hash(argb, pos);
+                var candidate = head[h];
+                var chain = 0;
+                var maxLen = Math.Min(MaxCopyLength, n - pos);
                 while (candidate >= 0 && chain < maxChain)
                 {
-                    int dist = pos - candidate;
+                    var dist = pos - candidate;
                     if (dist > maxRawDistance)
                     {
                         break; // chain runs to ever-earlier positions => only larger distances follow
                     }
 
-                    int len = MatchLength(argb, pos, candidate, maxLen);
+                    var len = MatchLength(argb, pos, candidate, maxLen);
                     if (len > bestLen)
                     {
                         bestLen = len;
@@ -125,9 +120,9 @@ internal static class Vp8lLz77
 
             if (bestLen >= MinMatch)
             {
-                int distanceValue = DistanceToValue(distanceToCode, bestDist);
+                var distanceValue = DistanceToValue(distanceToCode, bestDist);
                 tokens.Add(new Token(bestLen, (uint)distanceValue));
-                int end = pos + bestLen;
+                var end = pos + bestLen;
                 while (pos < end)
                 {
                     Insert(argb, head, prev, pos, n);
@@ -153,12 +148,12 @@ internal static class Vp8lLz77
             return (value - 1, 0, 0);
         }
 
-        int v = value - 1;
-        int highestBit = 31 - System.Numerics.BitOperations.LeadingZeroCount((uint)v);
-        int secondHighest = (v >> (highestBit - 1)) & 1;
-        int extraBits = highestBit - 1;
-        int code = (2 * highestBit) + secondHighest;
-        int extraValue = v & ((1 << extraBits) - 1);
+        var v = value - 1;
+        var highestBit = 31 - System.Numerics.BitOperations.LeadingZeroCount((uint)v);
+        var secondHighest = (v >> (highestBit - 1)) & 1;
+        var extraBits = highestBit - 1;
+        var code = (2 * highestBit) + secondHighest;
+        var extraValue = v & ((1 << extraBits) - 1);
         return (code, extraBits, extraValue);
     }
 
@@ -173,8 +168,8 @@ internal static class Vp8lLz77
             return code + 1;
         }
 
-        int extraBits = (code - 2) >> 1;
-        int offset = (2 + (code & 1)) << extraBits;
+        var extraBits = (code - 2) >> 1;
+        var offset = (2 + (code & 1)) << extraBits;
         return offset + extraValue + 1;
     }
 
@@ -186,22 +181,22 @@ internal static class Vp8lLz77
             return distanceValue - 120;
         }
 
-        (sbyte x, sbyte y) = DistanceMap[distanceValue - 1];
-        int dist = x + (y * xsize);
+        (var x, var y) = DistanceMap[distanceValue - 1];
+        var dist = x + (y * xsize);
         return dist < 1 ? 1 : dist;
     }
 
     private static int DistanceToValue(Dictionary<int, int> distanceToCode, int dist) =>
-        distanceToCode.TryGetValue(dist, out int code) ? code : dist + 120;
+        distanceToCode.TryGetValue(dist, out var code) ? code : dist + 120;
 
     private static Dictionary<int, int> BuildDistanceToCode(int xsize)
     {
         var map = new Dictionary<int, int>();
-        for (int code = 1; code <= 120; code++)
+        for (var code = 1; code <= 120; code++)
         {
-            (sbyte x, sbyte y) = DistanceMap[code - 1];
-            int dist = x + (y * xsize);
-            if (dist >= 1 && (!map.TryGetValue(dist, out int existing) || code < existing))
+            (var x, var y) = DistanceMap[code - 1];
+            var dist = x + (y * xsize);
+            if (dist >= 1 && (!map.TryGetValue(dist, out var existing) || code < existing))
             {
                 map[dist] = code;
             }
@@ -214,7 +209,7 @@ internal static class Vp8lLz77
     {
         if (pos + 3 < n)
         {
-            int h = Hash(argb, pos);
+            var h = Hash(argb, pos);
             prev[pos] = head[h];
             head[h] = pos;
         }
@@ -223,7 +218,7 @@ internal static class Vp8lLz77
     private static int Hash(ReadOnlySpan<uint> argb, int pos)
     {
         const uint mul = 2654435761u;
-        uint h = argb[pos] * mul;
+        var h = argb[pos] * mul;
         h = (h ^ argb[pos + 1]) * mul;
         h = (h ^ argb[pos + 2]) * mul;
         h = (h ^ argb[pos + 3]) * mul;
@@ -232,7 +227,7 @@ internal static class Vp8lLz77
 
     private static int MatchLength(ReadOnlySpan<uint> argb, int pos, int candidate, int maxLen)
     {
-        int len = 0;
+        var len = 0;
         while (len < maxLen && argb[pos + len] == argb[candidate + len])
         {
             len++;

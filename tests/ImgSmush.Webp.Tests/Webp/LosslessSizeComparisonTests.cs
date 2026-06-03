@@ -2,7 +2,6 @@
 // Measures palettized lossless WebP vs the indexed PNG across content types, to
 // confirm the LZ77 path closed the size gap. Writes a CSV summary for inspection.
 
-using ImgSmush;
 using Xunit;
 
 namespace ImgSmush.Webp.Tests;
@@ -12,11 +11,11 @@ public sealed class LosslessSizeComparisonTests
     private static byte[] Gradient(int w, int h)
     {
         var rgba = new byte[w * h * 4];
-        for (int y = 0; y < h; y++)
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
-                int o = ((y * w) + x) * 4;
+                var o = ((y * w) + x) * 4;
                 rgba[o] = (byte)(x * 255 / (w - 1));
                 rgba[o + 1] = (byte)(y * 255 / (h - 1));
                 rgba[o + 2] = 128;
@@ -31,13 +30,13 @@ public sealed class LosslessSizeComparisonTests
     {
         var rng = new Random(seed);
         var rgba = new byte[w * h * 4];
-        for (int y = 0; y < h; y++)
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
-                int o = ((y * w) + x) * 4;
-                int baseR = (x * 200 / (w - 1)) + 30;
-                int baseG = (y * 200 / (h - 1)) + 30;
+                var o = ((y * w) + x) * 4;
+                var baseR = (x * 200 / (w - 1)) + 30;
+                var baseG = (y * 200 / (h - 1)) + 30;
                 rgba[o] = (byte)Math.Clamp(baseR + rng.Next(-24, 25), 0, 255);
                 rgba[o + 1] = (byte)Math.Clamp(baseG + rng.Next(-24, 25), 0, 255);
                 rgba[o + 2] = (byte)Math.Clamp(128 + rng.Next(-24, 25), 0, 255);
@@ -51,13 +50,13 @@ public sealed class LosslessSizeComparisonTests
     private static byte[] Checkerboard(int w, int h)
     {
         var rgba = new byte[w * h * 4];
-        for (int y = 0; y < h; y++)
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
-                int o = ((y * w) + x) * 4;
-                bool on = ((x / 8) + (y / 8)) % 2 == 0;
-                byte v = (byte)(on ? 20 : 235);
+                var o = ((y * w) + x) * 4;
+                var on = ((x / 8) + (y / 8)) % 2 == 0;
+                var v = (byte)(on ? 20 : 235);
                 rgba[o] = v;
                 rgba[o + 1] = v;
                 rgba[o + 2] = v;
@@ -83,10 +82,10 @@ public sealed class LosslessSizeComparisonTests
         var lines = new List<string> { "name,colors,webp,png,ratio" };
         foreach (var (name, rgba, colors) in images)
         {
-            SmushResult result = Smush.Quantize(rgba, w, h, new SmushOptions { MaxColors = colors, DitheringLevel = 0f });
-            byte[] webp = result.EncodeWebpLossless();
-            byte[] png = result.EncodePng();
-            double ratio = (double)webp.Length / png.Length;
+            var result = Smush.Quantize(rgba, w, h, new SmushOptions { MaxColors = colors, DitheringLevel = 0f });
+            var webp = result.EncodeWebpLossless();
+            var png = result.EncodePng();
+            var ratio = (double)webp.Length / png.Length;
             lines.Add($"{name},{result.ColorCount},{webp.Length},{png.Length},{ratio:0.000}");
 
             // The palettized lossless WebP is a clear win on structured content and a
@@ -96,7 +95,7 @@ public sealed class LosslessSizeComparisonTests
             Assert.True(webp.Length <= png.Length * 1.02, $"{name}: webp {webp.Length} vs png {png.Length}");
         }
 
-        string csv = Path.Combine(Path.GetTempPath(), "imgsmush_lossless_sizes.csv");
+        var csv = Path.Combine(Path.GetTempPath(), "imgsmush_lossless_sizes.csv");
         File.WriteAllLines(csv, lines);
     }
 }

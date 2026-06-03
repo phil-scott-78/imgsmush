@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image codec. See LICENSE.
 
 namespace ImgSmush;
 
 /// <summary>
-/// Options for WebP encoding via <see cref="Smush.ToWebp(System.ReadOnlySpan{byte}, int, int, WebpOptions?)"/>.
+/// Options for WebP encoding via <see cref="Smush.ToWebp(ReadOnlySpan{byte}, int, int, WebpOptions?)"/>.
 /// </summary>
 public sealed class WebpOptions
 {
@@ -26,6 +25,6 @@ public sealed class WebpOptions
     public WebpOptions Validated() => new()
     {
         Lossless = Lossless,
-        Quality = System.Math.Clamp(Quality, 0, 100),
+        Quality = Math.Clamp(Quality, 0, 100),
     };
 }

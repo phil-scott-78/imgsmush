@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
-using ImgSmush;
 using Xunit;
 
 namespace ImgSmush.Tests;
@@ -42,7 +38,7 @@ public class ManagedEngineTests
     {
         // A smooth gradient has thousands of colors; forcing it into 2 colors
         // cannot reach quality 100, so the MinQuality gate must fire.
-        byte[] image = TestImages.Gradient(Size, Size);
+        var image = TestImages.Gradient(Size, Size);
 
         var ex = Assert.Throws<SmushException>(() =>
             Smush.Quantize(
@@ -58,12 +54,12 @@ public class ManagedEngineTests
     [InlineData(256)]
     public void Quantize_AllIndicesWithinPalette(int maxColors)
     {
-        byte[] image = TestImages.GradientWithAlpha(Size, Size);
+        var image = TestImages.GradientWithAlpha(Size, Size);
 
-        SmushResult result = Smush.Quantize(
+        var result = Smush.Quantize(
             image, Size, Size, new SmushOptions { MaxColors = maxColors });
 
-        foreach (byte index in result.IndexedPixels)
+        foreach (var index in result.IndexedPixels)
         {
             Assert.True(
                 index < result.ColorCount,

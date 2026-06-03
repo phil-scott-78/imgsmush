@@ -51,10 +51,10 @@ public sealed class Vp8QualityCalibrationTests
     [Fact]
     public void QualityToQIndex_IsMonotoneNonIncreasing()
     {
-        int prev = int.MaxValue;
-        for (int q = 0; q <= 100; q++)
+        var prev = int.MaxValue;
+        for (var q = 0; q <= 100; q++)
         {
-            int cur = Vp8Encoder.QualityToQIndex(q);
+            var cur = Vp8Encoder.QualityToQIndex(q);
             Assert.True(cur <= prev, $"q={q}: {cur} > previous {prev}");
             Assert.InRange(cur, 0, 127);
             prev = cur;

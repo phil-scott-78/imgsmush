@@ -1,6 +1,4 @@
 using BenchmarkDotNet.Attributes;
-using BenchmarkDotNet.Jobs;
-using ImgSmush;
 
 namespace ImgSmush.Benchmarks;
 
@@ -32,27 +30,27 @@ public class WebpBenchmarks
     [Benchmark(Description = "WebP lossless (palette)")]
     public int PaletteLosslessBytes()
     {
-        SmushResult r = Smush.Quantize(_rgba, Size, Size, new SmushOptions { MaxColors = 256, DitheringLevel = 0f });
+        var r = Smush.Quantize(_rgba, Size, Size, new SmushOptions { MaxColors = 256, DitheringLevel = 0f });
         return r.EncodeWebpLossless().Length;
     }
 
     private static byte[] MakeNoise(int width, int height, uint seed = 0xC0FFEEu)
     {
         var data = new byte[width * height * 4];
-        uint state = seed;
+        var state = seed;
         byte NextByte()
         {
             state = unchecked((1664525u * state) + 1013904223u);
             return (byte)(state >> 24);
         }
 
-        for (int y = 0; y < height; y++)
+        for (var y = 0; y < height; y++)
         {
-            for (int x = 0; x < width; x++)
+            for (var x = 0; x < width; x++)
             {
-                int i = ((y * width) + x) * 4;
-                int baseR = width <= 1 ? 0 : x * 200 / (width - 1);
-                int baseG = height <= 1 ? 0 : y * 200 / (height - 1);
+                var i = ((y * width) + x) * 4;
+                var baseR = width <= 1 ? 0 : x * 200 / (width - 1);
+                var baseG = height <= 1 ? 0 : y * 200 / (height - 1);
                 const int baseB = 100;
                 data[i + 0] = (byte)Math.Clamp(baseR + (NextByte() % 56) - 28, 0, 255);
                 data[i + 1] = (byte)Math.Clamp(baseG + (NextByte() % 56) - 28, 0, 255);

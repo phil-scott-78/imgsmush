@@ -15,20 +15,20 @@ public sealed class Vp8lOracleRoundTripTests
 {
     private static void AssertOracleExactRoundTrip(byte[] rgba, int width, int height)
     {
-        byte[] vp8l = Vp8lEncoder.EncodeLiteral(rgba, width, height);
-        byte[] webp = WebpContainerWriter.EncodeLossless(vp8l, width, height);
+        var vp8l = Vp8lEncoder.EncodeLiteral(rgba, width, height);
+        var webp = WebpContainerWriter.EncodeLossless(vp8l, width, height);
 
-        using Image<Rgba32> image = Image.Load<Rgba32>(webp);
+        using var image = Image.Load<Rgba32>(webp);
         Assert.Equal(width, image.Width);
         Assert.Equal(height, image.Height);
 
         var decoded = new Rgba32[width * height];
         image.CopyPixelDataTo(decoded);
 
-        for (int i = 0; i < width * height; i++)
+        for (var i = 0; i < width * height; i++)
         {
-            int o = i * 4;
-            Rgba32 p = decoded[i];
+            var o = i * 4;
+            var p = decoded[i];
             Assert.Equal(rgba[o], p.R);
             Assert.Equal(rgba[o + 1], p.G);
             Assert.Equal(rgba[o + 2], p.B);
@@ -45,9 +45,9 @@ public sealed class Vp8lOracleRoundTripTests
     public void FlatColor_DecodesExactlyInImageSharp(int width, int height)
     {
         var rgba = new byte[width * height * 4];
-        for (int i = 0; i < width * height; i++)
+        for (var i = 0; i < width * height; i++)
         {
-            int o = i * 4;
+            var o = i * 4;
             rgba[o] = 123;
             rgba[o + 1] = 45;
             rgba[o + 2] = 67;
@@ -64,8 +64,8 @@ public sealed class Vp8lOracleRoundTripTests
     public void RandomColors_DecodeExactlyInImageSharp(int seed)
     {
         var rng = new Random(seed);
-        int width = rng.Next(1, 70);
-        int height = rng.Next(1, 70);
+        var width = rng.Next(1, 70);
+        var height = rng.Next(1, 70);
         var rgba = new byte[width * height * 4];
         rng.NextBytes(rgba);
         AssertOracleExactRoundTrip(rgba, width, height);
@@ -77,11 +77,11 @@ public sealed class Vp8lOracleRoundTripTests
         const int width = 50;
         const int height = 40;
         var rgba = new byte[width * height * 4];
-        for (int y = 0; y < height; y++)
+        for (var y = 0; y < height; y++)
         {
-            for (int x = 0; x < width; x++)
+            for (var x = 0; x < width; x++)
             {
-                int o = ((y * width) + x) * 4;
+                var o = ((y * width) + x) * 4;
                 rgba[o] = (byte)(x * 255 / (width - 1));
                 rgba[o + 1] = (byte)(y * 255 / (height - 1));
                 rgba[o + 2] = (byte)((x * y) & 0xFF);
@@ -99,9 +99,9 @@ public sealed class Vp8lOracleRoundTripTests
         const int height = 20;
         var rng = new Random(11);
         var rgba = new byte[width * height * 4];
-        for (int i = 0; i < width * height; i++)
+        for (var i = 0; i < width * height; i++)
         {
-            int o = i * 4;
+            var o = i * 4;
             rgba[o] = (byte)rng.Next(256);
             rgba[o + 1] = (byte)rng.Next(256);
             rgba[o + 2] = (byte)rng.Next(256);

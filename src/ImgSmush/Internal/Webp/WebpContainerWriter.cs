@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room WebP encoder written from the published specs
-// (WebP Container Specification / RFC 9649, WebP Lossless Spec, RFC 6386). libwebp /
-// dwebp / ImageSharp are black-box oracles only. See LICENSE.
 
 using System.Buffers.Binary;
 using System.IO;
@@ -66,7 +63,7 @@ internal static class WebpContainerWriter
         ValidateDimensions(width, height);
         using var body = new MemoryStream();
 
-        bool hasAlpha = alphaChunkPayload.Length > 0;
+        var hasAlpha = alphaChunkPayload.Length > 0;
         if (hasAlpha)
         {
             WriteVp8X(body, hasAlpha: true, width, height);
@@ -79,7 +76,7 @@ internal static class WebpContainerWriter
 
     private static byte[] AssembleRiff(MemoryStream body)
     {
-        byte[] bodyBytes = body.ToArray();
+        var bodyBytes = body.ToArray();
         using var ms = new MemoryStream(bodyBytes.Length + 12);
         ms.Write(Riff);
 

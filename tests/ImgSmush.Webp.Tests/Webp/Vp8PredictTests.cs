@@ -12,7 +12,7 @@ public sealed class Vp8PredictTests
     {
         var above = new byte[size];
         var left = new byte[size];
-        for (int i = 0; i < size; i++)
+        for (var i = 0; i < size; i++)
         {
             above[i] = (byte)(10 + (i * 3));
             left[i] = (byte)(200 - (i * 4));
@@ -26,13 +26,13 @@ public sealed class Vp8PredictTests
     [InlineData(8)]
     public void Vertical_CopiesAboveRow(int size)
     {
-        (byte[] above, byte[] left) = Ramps(size);
+        (var above, var left) = Ramps(size);
         var output = new byte[size * size];
         Vp8Predict.Predict(Vp8IntraMode.Vertical, size, above, left, 0, true, true, output);
 
-        for (int r = 0; r < size; r++)
+        for (var r = 0; r < size; r++)
         {
-            for (int c = 0; c < size; c++)
+            for (var c = 0; c < size; c++)
             {
                 Assert.Equal(above[c], output[(r * size) + c]);
             }
@@ -44,13 +44,13 @@ public sealed class Vp8PredictTests
     [InlineData(8)]
     public void Horizontal_CopiesLeftColumn(int size)
     {
-        (byte[] above, byte[] left) = Ramps(size);
+        (var above, var left) = Ramps(size);
         var output = new byte[size * size];
         Vp8Predict.Predict(Vp8IntraMode.Horizontal, size, above, left, 0, true, true, output);
 
-        for (int r = 0; r < size; r++)
+        for (var r = 0; r < size; r++)
         {
-            for (int c = 0; c < size; c++)
+            for (var c = 0; c < size; c++)
             {
                 Assert.Equal(left[r], output[(r * size) + c]);
             }
@@ -62,16 +62,16 @@ public sealed class Vp8PredictTests
     [InlineData(8)]
     public void TrueMotion_IsLeftPlusAboveMinusCorner_Clamped(int size)
     {
-        (byte[] above, byte[] left) = Ramps(size);
+        (var above, var left) = Ramps(size);
         const int corner = 100;
         var output = new byte[size * size];
         Vp8Predict.Predict(Vp8IntraMode.TrueMotion, size, above, left, corner, true, true, output);
 
-        for (int r = 0; r < size; r++)
+        for (var r = 0; r < size; r++)
         {
-            for (int c = 0; c < size; c++)
+            for (var c = 0; c < size; c++)
             {
-                int expected = Math.Clamp(left[r] + above[c] - corner, 0, 255);
+                var expected = Math.Clamp(left[r] + above[c] - corner, 0, 255);
                 Assert.Equal(expected, output[(r * size) + c]);
             }
         }
@@ -91,7 +91,7 @@ public sealed class Vp8PredictTests
 
         // (100*size + 140*size + size) >> (log2 size + 1) == round average of 120.
         Assert.Equal(120, output[0]);
-        for (int i = 1; i < output.Length; i++)
+        for (var i = 1; i < output.Length; i++)
         {
             Assert.Equal(output[0], output[i]);
         }

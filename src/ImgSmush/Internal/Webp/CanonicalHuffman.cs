@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room WebP encoder written from the published specs
-// (WebP Lossless Bitstream Specification §6.2, RFC 1951 §3.2.2 canonical codes).
-// libwebp / dwebp / ImageSharp are black-box oracles only. See LICENSE.
 
 using System.Diagnostics;
 
@@ -41,12 +38,12 @@ internal static class CanonicalHuffman
             throw new ArgumentOutOfRangeException(nameof(maxLength), maxLength, "maxLength must be in [1, 24].");
         }
 
-        int numSymbols = histogram.Length;
+        var numSymbols = histogram.Length;
         var lengths = new byte[numSymbols];
 
         // Gather the used symbols and their weights.
-        int n = 0;
-        for (int i = 0; i < numSymbols; i++)
+        var n = 0;
+        for (var i = 0; i < numSymbols; i++)
         {
             if (histogram[i] > 0)
             {
@@ -61,8 +58,8 @@ internal static class CanonicalHuffman
 
         var symbolOf = new int[n];
         var weightOf = new long[n];
-        int k = 0;
-        for (int i = 0; i < numSymbols; i++)
+        var k = 0;
+        for (var i = 0; i < numSymbols; i++)
         {
             if (histogram[i] > 0)
             {
@@ -80,15 +77,15 @@ internal static class CanonicalHuffman
 
         // Sort local indices by ascending weight (stable on tie by local index).
         var order = new int[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             order[i] = i;
         }
 
         Array.Sort(order, (a, b) => weightOf[a] != weightOf[b] ? weightOf[a].CompareTo(weightOf[b]) : a.CompareTo(b));
 
-        int[] localLengths = PackageMerge(order, weightOf, n, maxLength);
-        for (int li = 0; li < n; li++)
+        var localLengths = PackageMerge(order, weightOf, n, maxLength);
+        for (var li = 0; li < n; li++)
         {
             lengths[symbolOf[li]] = (byte)localLengths[li];
         }
@@ -104,8 +101,8 @@ internal static class CanonicalHuffman
     /// <returns>Per-symbol canonical codes.</returns>
     internal static ushort[] BuildCanonicalCodes(ReadOnlySpan<byte> codeLengths)
     {
-        int maxLen = 0;
-        for (int i = 0; i < codeLengths.Length; i++)
+        var maxLen = 0;
+        for (var i = 0; i < codeLengths.Length; i++)
         {
             if (codeLengths[i] > maxLen)
             {
@@ -120,21 +117,21 @@ internal static class CanonicalHuffman
         }
 
         Span<int> blCount = stackalloc int[maxLen + 1];
-        for (int i = 0; i < codeLengths.Length; i++)
+        for (var i = 0; i < codeLengths.Length; i++)
         {
             blCount[codeLengths[i]]++;
         }
 
         blCount[0] = 0;
         Span<int> nextCode = stackalloc int[maxLen + 1];
-        int code = 0;
-        for (int bits = 1; bits <= maxLen; bits++)
+        var code = 0;
+        for (var bits = 1; bits <= maxLen; bits++)
         {
             code = (code + blCount[bits - 1]) << 1;
             nextCode[bits] = code;
         }
 
-        for (int sym = 0; sym < codeLengths.Length; sym++)
+        for (var sym = 0; sym < codeLengths.Length; sym++)
         {
             int len = codeLengths[sym];
             if (len != 0)
@@ -156,9 +153,9 @@ internal static class CanonicalHuffman
     /// <returns>Per-symbol LSB-first (bit-reversed) codes.</returns>
     internal static ushort[] BuildReversedCodes(ReadOnlySpan<byte> codeLengths)
     {
-        ushort[] canonical = BuildCanonicalCodes(codeLengths);
+        var canonical = BuildCanonicalCodes(codeLengths);
         var reversed = new ushort[codeLengths.Length];
-        for (int sym = 0; sym < codeLengths.Length; sym++)
+        for (var sym = 0; sym < codeLengths.Length; sym++)
         {
             int len = codeLengths[sym];
             if (len != 0)
@@ -176,8 +173,8 @@ internal static class CanonicalHuffman
     /// <returns>The bit-reversed value.</returns>
     internal static int ReverseBits(int value, int numBits)
     {
-        int result = 0;
-        for (int i = 0; i < numBits; i++)
+        var result = 0;
+        for (var i = 0; i < numBits; i++)
         {
             result = (result << 1) | ((value >> i) & 1);
         }
@@ -195,22 +192,22 @@ internal static class CanonicalHuffman
         // A "coin" is a weight plus the multiset of local symbol indices it covers.
         // Base coins: one per symbol, in ascending weight order.
         var baseCoins = new Coin[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int li = order[i];
+            var li = order[i];
             baseCoins[i] = new Coin(weightOf[li], new[] { li });
         }
 
-        Coin[] current = baseCoins;
-        for (int level = 1; level < maxLength; level++)
+        var current = baseCoins;
+        for (var level = 1; level < maxLength; level++)
         {
             // Package: combine adjacent pairs of the previous (ascending) list.
-            int pairCount = current.Length / 2;
+            var pairCount = current.Length / 2;
             var packaged = new Coin[pairCount];
-            for (int i = 0; i < pairCount; i++)
+            for (var i = 0; i < pairCount; i++)
             {
-                Coin a = current[2 * i];
-                Coin b = current[(2 * i) + 1];
+                var a = current[2 * i];
+                var b = current[(2 * i) + 1];
                 var syms = new int[a.Symbols.Length + b.Symbols.Length];
                 Array.Copy(a.Symbols, 0, syms, 0, a.Symbols.Length);
                 Array.Copy(b.Symbols, 0, syms, a.Symbols.Length, b.Symbols.Length);
@@ -223,11 +220,11 @@ internal static class CanonicalHuffman
 
         // The smallest 2n-2 coins determine the lengths: a symbol's code length is
         // the number of selected coins that cover it.
-        int take = (2 * n) - 2;
+        var take = (2 * n) - 2;
         var lengths = new int[n];
-        for (int i = 0; i < take && i < current.Length; i++)
+        for (var i = 0; i < take && i < current.Length; i++)
         {
-            foreach (int s in current[i].Symbols)
+            foreach (var s in current[i].Symbols)
             {
                 lengths[s]++;
             }

@@ -212,7 +212,7 @@
         <span class="mono">ImgSmush</span> engine compiled to WebAssembly — no server, no upload.
         It runs multithreaded across your CPU cores; very large or photographic images still take a
         moment to crunch.
-        <a href="https://github.com/phil-scott-78/PngSmush" target="_blank" rel="noopener">ImgSmush on GitHub →</a>
+        <a href="https://github.com/phil-scott-78/imgsmush" target="_blank" rel="noopener">ImgSmush on GitHub →</a>
     </p>
 </div>
 
@@ -323,10 +323,10 @@
         working = true;
         StateHasChanged();
 
-        string fmt = format;
-        int mc = maxColors;
-        int q = quality;
-        bool d = dither;
+        var fmt = format;
+        var mc = maxColors;
+        var q = quality;
+        var d = dither;
 
         try
         {
@@ -365,9 +365,9 @@
     {
         // The browser decodes (it speaks every format natively); the heavy lifting —
         // quantize + encode — is pure C# in WASM.
-        byte[] decoded = await JS.InvokeAsync<byte[]>("imgsmush.decode", job.OriginalData!);
-        int w = BitConverter.ToInt32(decoded, 0);
-        int h = BitConverter.ToInt32(decoded, 4);
+        var decoded = await JS.InvokeAsync<byte[]>("imgsmush.decode", job.OriginalData!);
+        var w = BitConverter.ToInt32(decoded, 0);
+        var h = BitConverter.ToInt32(decoded, 4);
         if (w <= 0 || h <= 0 || decoded.LongLength < 8L + (long)w * h * 4)
             throw new InvalidOperationException("Decoded image had no pixels.");
         job.Width = w;
@@ -377,24 +377,24 @@
         // WasmEnableThreads this is a real worker, so the UI keeps animating and
         // ImgSmush's internal Parallel.For fans out across cores. (Capture plain
         // locals — never a Span — across the lambda boundary.)
-        float ditherLevel = dither ? 1f : 0f;
+        var ditherLevel = dither ? 1f : 0f;
         var outcome = await Task.Run(() =>
         {
             var pixels = decoded.AsSpan(8, w * h * 4);
             if (fmt == "webp-lossy")
             {
                 // Lossy WebP encodes the original pixels directly (no palette step).
-                byte[] data = Smush.ToWebp(pixels, w, h, new WebpOptions { Quality = quality });
+                var data = Smush.ToWebp(pixels, w, h, new WebpOptions { Quality = quality });
                 return (Data: data, Palette: Array.Empty<byte>(), Colors: 0, Quality: quality);
             }
 
             var r = Smush.Quantize(pixels, w, h,
                 new SmushOptions { MaxColors = maxColors, DitheringLevel = ditherLevel });
-            byte[] outData = fmt == "webp-lossless" ? r.EncodeWebpLossless() : r.EncodePng();
+            var outData = fmt == "webp-lossless" ? r.EncodeWebpLossless() : r.EncodePng();
             return (Data: outData, Palette: r.Palette, Colors: r.ColorCount, Quality: r.Quality);
         });
 
-        string mime = fmt == "png" ? "image/png" : "image/webp";
+        var mime = fmt == "png" ? "image/png" : "image/webp";
         if (job.CompressedUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.CompressedUrl);
 
         job.OutputFormat = fmt;
@@ -512,13 +512,13 @@
     // a 256-color palette still reads as a clean band).
     private static string[] BuildPaletteHex(byte[] palette, int count)
     {
-        int n = Math.Min(count, 64);
+        var n = Math.Min(count, 64);
         if (n <= 0) return Array.Empty<string>();
         var hex = new string[n];
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            int src = count <= 64 ? i : (int)((long)i * count / n);
-            int o = src * 4;
+            var src = count <= 64 ? i : (int)((long)i * count / n);
+            var o = src * 4;
             hex[i] = $"#{palette[o]:x2}{palette[o + 1]:x2}{palette[o + 2]:x2}";
         }
         return hex;

@@ -1,14 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - clean-room VP8 lossy (key-frame, intra-only) encoder written
-// from RFC 6386. It predicts, forward-transforms, quantizes, reconstructs (exactly
-// as the decoder will) and entropy-codes each macroblock, then assembles the frame.
-// Per macroblock it makes a rate-distortion choice between the four whole-block intra
-// modes (with a Y2 WHT block) and B_PRED (16 independent 4x4 sub-block modes, no Y2);
-// the quality->quantizer map is calibrated to libwebp. It then trellis (rate-distortion)
-// quantizes the chosen mode and splits the frame into up to four activity-based segments
-// with per-segment quantizers. Scope: in-loop deblocking filter signalled with defaults,
-// default token probabilities (no per-frame update), one DCT partition, no per-macroblock
-// skip flag. libwebp / dwebp / ImageSharp are black-box oracles only. See LICENSE.
 
 using System.Buffers.Binary;
 
@@ -113,25 +103,25 @@ internal sealed class Vp8Encoder
             throw new ArgumentOutOfRangeException(nameof(height), height, "VP8 height must be in [1, 16383].");
         }
 
-        Vp8YuvImage img = Vp8Color.FromRgba(rgba, width, height);
+        var img = Vp8Color.FromRgba(rgba, width, height);
         var encoder = new Vp8Encoder(img, QualityToQIndex(quality), filterLevelOverride);
         return encoder.Run(width, height);
     }
 
     /// <summary>
-    /// Maps quality 0..100 to a VP8 base quantizer index 0..127. Calibrated to libwebp:
+    /// Maps quality 0..100 to a VP8 base quantizer index 0..127. Matches libwebp:
     /// the closed form below reproduces, exactly for every quality 0..100, the
     /// <c>Base Q</c> (<c>y_ac_qi</c>) that a single-segment <c>cwebp -segments 1 -sns 0</c>
-    /// writes — verified as a black-box oracle (cwebp output parsed with webpinfo), never
-    /// from libwebp source. A two-segment power law (gentle 2/3 slope below quality 0.75,
-    /// steeper 2c-1 above) under a cube-root compression curve. The base index is an
-    /// encoder choice, so this is a quality decision, not a correctness requirement.
+    /// writes (verified against cwebp output, parsed with webpinfo). A two-segment power
+    /// law (gentle 2/3 slope below quality 0.75, steeper 2c-1 above) under a cube-root
+    /// compression curve. The base index is an encoder choice, so this is a quality
+    /// decision, not a correctness requirement.
     /// </summary>
     internal static int QualityToQIndex(int quality)
     {
-        double c = Math.Clamp(quality, 0, 100) / 100.0;
-        double linearC = c < 0.75 ? c * (2.0 / 3.0) : (2.0 * c) - 1.0;
-        double compression = Math.Pow(linearC, 1.0 / 3.0);
+        var c = Math.Clamp(quality, 0, 100) / 100.0;
+        var linearC = c < 0.75 ? c * (2.0 / 3.0) : (2.0 * c) - 1.0;
+        var compression = Math.Pow(linearC, 1.0 / 3.0);
         return Math.Clamp((int)(127.0 * (1.0 - compression)), 0, 127);
     }
 
@@ -143,13 +133,13 @@ internal sealed class Vp8Encoder
     /// </summary>
     internal static int FilterLevelForQIndex(int qIndex)
     {
-        int level = (qIndex * 3 / 8) - 1;
+        var level = (qIndex * 3 / 8) - 1;
         return Math.Clamp(level, 0, 63);
     }
 
     // Spread (in base-qindex points) between the smoothest and busiest segment quantizers.
     // An encoder choice: smooth regions show artifacts, so quantize them finer; busy regions
-    // mask them, so quantize coarser. Tuned black-box vs cwebp.
+    // mask them, so quantize coarser. Tuned against cwebp.
     private const int SegmentDeltaMax = 12;
 
     /// <summary>
@@ -160,14 +150,14 @@ internal sealed class Vp8Encoder
     /// </summary>
     private bool AnalyzeSegments()
     {
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 4; i++)
         {
             _segQIndex[i] = _qIndex;
             _segQuant[i] = _q;
         }
 
-        int mbW = _img.MbWidth;
-        int mbCount = mbW * _img.MbHeight;
+        var mbW = _img.MbWidth;
+        var mbCount = mbW * _img.MbHeight;
         if (mbCount < 4)
         {
             return false;
@@ -175,22 +165,23 @@ internal sealed class Vp8Encoder
 
         var activity = new int[mbCount];
         Span<int> block = stackalloc int[256];
-        for (int mbY = 0; mbY < _img.MbHeight; mbY++)
+        for (var mbY = 0; mbY < _img.MbHeight; mbY++)
         {
-            for (int mbX = 0; mbX < mbW; mbX++)
+            for (var mbX = 0; mbX < mbW; mbX++)
             {
                 ExtractBlock(_img.Y, _img.PaddedWidth, mbX * 16, mbY * 16, 16, block);
                 long sum = 0;
-                for (int i = 0; i < 256; i++)
+
+                for (var i = 0; i < 256; i++)
                 {
                     sum += block[i];
                 }
 
-                int mean = (int)(sum / 256);
+                var mean = (int)(sum / 256);
                 long variance = 0;
-                for (int i = 0; i < 256; i++)
+                for (var i = 0; i < 256; i++)
                 {
-                    int d = block[i] - mean;
+                    var d = block[i] - mean;
                     variance += (long)d * d;
                 }
 
@@ -198,21 +189,21 @@ internal sealed class Vp8Encoder
             }
         }
 
-        int[] sorted = (int[])activity.Clone();
+        var sorted = (int[])activity.Clone();
         Array.Sort(sorted);
-        int t1 = sorted[mbCount / 4];
-        int t2 = sorted[mbCount / 2];
-        int t3 = sorted[(3 * mbCount) / 4];
+        var t1 = sorted[mbCount / 4];
+        var t2 = sorted[mbCount / 2];
+        var t3 = sorted[(3 * mbCount) / 4];
         if (t1 == t3)
         {
             return false; // too flat: a 4-way split would be degenerate
         }
 
         Span<int> counts = stackalloc int[4];
-        for (int m = 0; m < mbCount; m++)
+        for (var m = 0; m < mbCount; m++)
         {
-            int a = activity[m];
-            int seg = a <= t1 ? 0 : a <= t2 ? 1 : a <= t3 ? 2 : 3;
+            var a = activity[m];
+            var seg = a <= t1 ? 0 : a <= t2 ? 1 : a <= t3 ? 2 : 3;
             _segmentId[m] = (byte)seg;
             counts[seg]++;
         }
@@ -220,17 +211,17 @@ internal sealed class Vp8Encoder
         // Spread scales with the base quantizer: a fixed delta would, at high quality (small
         // base), drive the finest segment to qindex 0 (a near-lossless bit explosion) and
         // over-coarsen the busiest. Keep it proportional and bounded.
-        int spread = Math.Clamp((_qIndex * SegmentDeltaMax) / 64, 2, SegmentDeltaMax);
+        var spread = Math.Clamp((_qIndex * SegmentDeltaMax) / 64, 2, SegmentDeltaMax);
         Span<int> raw = stackalloc int[4] { 0, spread / 3, (2 * spread) / 3, spread };
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 4; i++)
         {
-            int qi = Math.Clamp(_qIndex + raw[i], 0, 127);
+            var qi = Math.Clamp(_qIndex + raw[i], 0, 127);
             _segQIndex[i] = qi;
             _segQuant[i] = Vp8Quant.ForBaseIndex(qi);
         }
 
-        int n01 = counts[0] + counts[1];
-        int n23 = counts[2] + counts[3];
+        var n01 = counts[0] + counts[1];
+        var n23 = counts[2] + counts[3];
         _segTreeProbs[0] = SegmentProb(n01, mbCount);
         _segTreeProbs[1] = SegmentProb(counts[0], n01);
         _segTreeProbs[2] = SegmentProb(counts[2], n23);
@@ -245,14 +236,14 @@ internal sealed class Vp8Encoder
     {
         WriteFrameHeader();
 
-        for (int mbY = 0; mbY < _img.MbHeight; mbY++)
+        for (var mbY = 0; mbY < _img.MbHeight; mbY++)
         {
             Array.Clear(_leftY);
             Array.Clear(_leftU);
             Array.Clear(_leftV);
             Array.Clear(_leftBMode);
             _leftY2 = 0;
-            for (int mbX = 0; mbX < _img.MbWidth; mbX++)
+            for (var mbX = 0; mbX < _img.MbWidth; mbX++)
             {
                 EncodeMacroblock(mbX, mbY);
             }
@@ -290,8 +281,8 @@ internal sealed class Vp8Encoder
         _header.WriteFlag(false); // refresh_entropy_probs = 0 (key frame)
 
         // token_prob_update(): code "no update" for every coefficient probability.
-        ReadOnlySpan<byte> upd = Vp8DefaultProbs.CoeffUpdateProbs;
-        for (int i = 0; i < upd.Length; i++)
+        var upd = Vp8DefaultProbs.CoeffUpdateProbs;
+        for (var i = 0; i < upd.Length; i++)
         {
             _header.WriteBool(upd[i], 0);
         }
@@ -302,7 +293,7 @@ internal sealed class Vp8Encoder
     /// <summary>Writes update_segmentation() (RFC 6386 §9.3 / §19.2): absolute-mode per-segment
     /// quantizers and the segment-map tree probabilities. Loop-filter values are left at default.
     /// Absolute mode (segment_feature_mode = 1) matches libwebp's own output, which the test
-    /// oracle (ImageSharp 2.1.x) decodes; delta mode is equally valid per RFC but ImageSharp
+    /// decoder (ImageSharp 2.1.x) decodes; delta mode is equally valid per RFC but ImageSharp
     /// mis-decodes it (dwebp accepts both).</summary>
     private void WriteSegmentationHeader()
     {
@@ -310,18 +301,20 @@ internal sealed class Vp8Encoder
         _header.WriteFlag(true); // update_segment_feature_data = 1
         _header.WriteFlag(true); // segment_feature_mode = 1 (absolute)
 
-        for (int i = 0; i < 4; i++) // per-segment absolute quantizer (L(7) value + sign, always >= 0)
+
+        for (
+var i = 0; i < 4; i++) // per-segment absolute quantizer (L(7) value + sign, always >= 0)
         {
             _header.WriteFlag(true);
             _header.WriteSignedLiteral(_segQIndex[i], 7);
         }
 
-        for (int i = 0; i < 4; i++) // per-segment loop-filter update: none
+        for (var i = 0; i < 4; i++) // per-segment loop-filter update: none
         {
             _header.WriteFlag(false);
         }
 
-        for (int i = 0; i < 3; i++) // mb_segment_tree_probs
+        for (var i = 0; i < 3; i++) // mb_segment_tree_probs
         {
             _header.WriteFlag(true);
             _header.WriteLiteral(_segTreeProbs[i], 8);
@@ -337,15 +330,15 @@ internal sealed class Vp8Encoder
 
     private void EncodeMacroblock(int mbX, int mbY)
     {
-        int bx = mbX * 16;
-        int by = mbY * 16;
-        int cbx = mbX * 8;
-        int cby = mbY * 8;
-        bool hasAbove = mbY > 0;
-        bool hasLeft = mbX > 0;
+        var bx = mbX * 16;
+        var by = mbY * 16;
+        var cbx = mbX * 8;
+        var cby = mbY * 8;
+        var hasAbove = mbY > 0;
+        var hasLeft = mbX > 0;
 
         // Select this macroblock's segment quantizer; all subsequent quant/reconstruct use it.
-        int segId = _useSegmentation ? _segmentId[(mbY * _img.MbWidth) + mbX] : 0;
+        var segId = _useSegmentation ? _segmentId[(mbY * _img.MbWidth) + mbX] : 0;
         _qCur = _segQuant[segId];
 
         // --- Luma: rate-distortion choice between the best whole-block mode and B_PRED. ---
@@ -356,18 +349,18 @@ internal sealed class Vp8Encoder
         Span<int> y2Levels = stackalloc int[16];
         Span<int> yAcLevels = stackalloc int[256]; // plane 0: [subblock*16 + coeff], DC unused
         Span<byte> recon16 = stackalloc byte[256];
-        int yMode = BestLumaModeRd(srcY, bx, by, hasAbove, hasLeft, mbX, y2Levels, yAcLevels, recon16, out double cost16);
+        var yMode = BestLumaModeRd(srcY, bx, by, hasAbove, hasLeft, mbX, y2Levels, yAcLevels, recon16, out var cost16);
 
         // Candidate 2: B_PRED (16 independent 4x4 sub-block modes, no Y2, plane-3 luma).
         Span<int> bLevels = stackalloc int[256]; // plane 3: [subblock*16 + coeff], DC at 0
         Span<byte> reconB = stackalloc byte[256];
         Span<byte> subModes = stackalloc byte[16];
-        double costB = BestBPredRd(srcY, bx, by, mbX, bLevels, reconB, subModes);
+        var costB = BestBPredRd(srcY, bx, by, mbX, bLevels, reconB, subModes);
 
         // Mode decisions above use round-to-nearest quantization for a fast, fair comparison.
         // The chosen luma mode is then finalized with trellis-refined levels (§6.5) so the coded
         // levels and the committed reconstruction match; B_PRED is already trellis-refined inline.
-        bool useBPred = costB < cost16;
+        var useBPred = costB < cost16;
         if (!useBPred)
         {
             Span<byte> predY = stackalloc byte[256];
@@ -387,7 +380,7 @@ internal sealed class Vp8Encoder
         Span<int> vLevels = stackalloc int[64];
         Span<byte> reconU = stackalloc byte[64];
         Span<byte> reconV = stackalloc byte[64];
-        int uvMode = BestChromaModeRd(cbx, cby, hasAbove, hasLeft, mbX, srcU, srcV, uLevels, vLevels, reconU, reconV);
+        var uvMode = BestChromaModeRd(cbx, cby, hasAbove, hasLeft, mbX, srcU, srcV, uLevels, vLevels, reconU, reconV);
 
         // Finalize chroma with trellis-refined levels.
         Span<byte> predU = stackalloc byte[64];
@@ -412,12 +405,12 @@ internal sealed class Vp8Encoder
             WriteSubBlockModes(mbX, subModes);
             Vp8Tokens.WriteUvMode(_header, uvMode);
             CodeResidualsBPred(mbX, bLevels, uLevels, vLevels);
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
                 _aboveBMode[(mbX * 4) + sx] = subModes[12 + sx]; // bottom row -> above context
             }
 
-            for (int sy = 0; sy < 4; sy++)
+            for (var sy = 0; sy < 4; sy++)
             {
                 _leftBMode[sy] = subModes[(sy * 4) + 3];         // right column -> left context
             }
@@ -427,13 +420,13 @@ internal sealed class Vp8Encoder
             Vp8Tokens.WriteYMode(_header, yMode);
             Vp8Tokens.WriteUvMode(_header, uvMode);
             CodeResiduals(mbX, y2Levels, yAcLevels, uLevels, vLevels);
-            byte derived = YModeToBMode[yMode];
-            for (int sx = 0; sx < 4; sx++)
+            var derived = YModeToBMode[yMode];
+            for (var sx = 0; sx < 4; sx++)
             {
                 _aboveBMode[(mbX * 4) + sx] = derived;
             }
 
-            for (int sy = 0; sy < 4; sy++)
+            for (var sy = 0; sy < 4; sy++)
             {
                 _leftBMode[sy] = derived;
             }
@@ -443,11 +436,11 @@ internal sealed class Vp8Encoder
     /// <summary>Writes the 16 keyframe sub-block modes for a B_PRED macroblock (RFC §11.3 context).</summary>
     private void WriteSubBlockModes(int mbX, ReadOnlySpan<byte> subModes)
     {
-        for (int sy = 0; sy < 4; sy++)
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
+                var k = (sy * 4) + sx;
                 int aboveMode = sy > 0 ? subModes[k - 4] : _aboveBMode[(mbX * 4) + sx];
                 int leftMode = sx > 0 ? subModes[k - 1] : _leftBMode[sy];
                 Vp8Tokens.WriteBMode(_header, aboveMode, leftMode, subModes[k]);
@@ -481,16 +474,16 @@ internal sealed class Vp8Encoder
         Span<int> yAcLevels = stackalloc int[256];
         Span<byte> reconY = stackalloc byte[256];
 
-        int bestMode = 0;
+        var bestMode = 0;
         bestCost = double.MaxValue;
-        double lambda = RdLambda(_qCur.Y1Ac);
-        for (int mode = 0; mode < 4; mode++)
+        var lambda = RdLambda(_qCur.Y1Ac);
+        for (var mode = 0; mode < 4; mode++)
         {
             BuildPrediction(_recY, _strideY, bx, by, 16, mode, hasAbove, hasLeft, predY);
             TransformQuantReconstructLuma(srcY, predY, y2Levels, yAcLevels, reconY, mbX, trellis: false);
             double dist = Sse(srcY, reconY);
-            double rate = LumaRate(y2Levels, yAcLevels, mbX) + Vp8Tokens.YModeCost(mode);
-            double cost = dist + (lambda * rate);
+            var rate = LumaRate(y2Levels, yAcLevels, mbX) + Vp8Tokens.YModeCost(mode);
+            var cost = dist + (lambda * rate);
             if (cost < bestCost)
             {
                 bestCost = cost;
@@ -517,20 +510,20 @@ internal sealed class Vp8Encoder
         Span<byte> reconU = stackalloc byte[64];
         Span<byte> reconV = stackalloc byte[64];
 
-        int bestMode = 0;
-        double bestCost = double.MaxValue;
-        double lambda = RdLambda(_qCur.UvAc);
-        for (int mode = 0; mode < 4; mode++)
+        var bestMode = 0;
+        var bestCost = double.MaxValue;
+        var lambda = RdLambda(_qCur.UvAc);
+        for (var mode = 0; mode < 4; mode++)
         {
             BuildPrediction(_recU, _strideC, cbx, cby, 8, mode, hasAbove, hasLeft, predU);
             BuildPrediction(_recV, _strideC, cbx, cby, 8, mode, hasAbove, hasLeft, predV);
             TransformQuantReconstructChroma(srcU, predU, uLevels, reconU, _aboveU, _leftU, mbX, trellis: false);
             TransformQuantReconstructChroma(srcV, predV, vLevels, reconV, _aboveV, _leftV, mbX, trellis: false);
             double dist = Sse(srcU, reconU) + Sse(srcV, reconV);
-            double rate = ChromaPlaneRate(uLevels, mbX, _aboveU, _leftU)
+            var rate = ChromaPlaneRate(uLevels, mbX, _aboveU, _leftU)
                 + ChromaPlaneRate(vLevels, mbX, _aboveV, _leftV)
                 + Vp8Tokens.UvModeCost(mode);
-            double cost = dist + (lambda * rate);
+            var cost = dist + (lambda * rate);
             if (cost < bestCost)
             {
                 bestCost = cost;
@@ -558,7 +551,7 @@ internal sealed class Vp8Encoder
         Span<byte> topRow = stackalloc byte[21];
         BuildBPredTopRow(bx, by, mbX, topRow);
 
-        double lambda = RdLambda(_qCur.Y1Ac);
+        var lambda = RdLambda(_qCur.Y1Ac);
         double distTotal = 0;
         double rateTotal = 0; // sub-block mode signalling + residual token bits
 
@@ -574,16 +567,16 @@ internal sealed class Vp8Encoder
         Span<byte> recon = stackalloc byte[16];
         Span<byte> nzGrid = stackalloc byte[16];
 
-        for (int sy = 0; sy < 4; sy++)
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
-                GatherSubBlockNeighbors(sx, sy, by, mbX, topRow, reconB, a, out byte p, l);
+                var k = (sy * 4) + sx;
+                GatherSubBlockNeighbors(sx, sy, by, mbX, topRow, reconB, a, out var p, l);
 
-                for (int r = 0; r < 4; r++)
+                for (var r = 0; r < 4; r++)
                 {
-                    for (int c = 0; c < 4; c++)
+                    for (var c = 0; c < 4; c++)
                     {
                         src4[(r * 4) + c] = srcY[((sy * 4) + r) * 16 + (sx * 4) + c];
                     }
@@ -591,48 +584,50 @@ internal sealed class Vp8Encoder
 
                 int aboveMode = sy > 0 ? subModes[k - 4] : _aboveBMode[(mbX * 4) + sx];
                 int leftMode = sx > 0 ? subModes[k - 1] : _leftBMode[sy];
-                int ctxSb = (sy > 0 ? nzGrid[k - 4] : _aboveY[(mbX * 4) + sx])
+                var ctxSb = (sy > 0 ? nzGrid[k - 4] : _aboveY[(mbX * 4) + sx])
                     + (sx > 0 ? nzGrid[k - 1] : _leftY[sy]);
 
-                int bestMode = 0;
-                double bestCost = double.MaxValue;
+                var bestMode = 0;
+                var bestCost = double.MaxValue;
                 double bestDist = 0;
                 double bestRate = 0;
-                for (int m = 0; m < Vp8Predict.NumSubModes; m++)
+                for (var m = 0; m < Vp8Predict.NumSubModes; m++)
                 {
                     Vp8Predict.PredictSubBlock((Vp8Predict.Vp8SubMode)m, a, p, l, pred);
-                    for (int i = 0; i < 16; i++)
+
+                    for (var i = 0; i < 16; i++)
                     {
                         residual[i] = src4[i] - pred[i];
                     }
 
                     Vp8Transform.ForwardDct(residual, coeffs);
                     levels[0] = Vp8Quant.Quantize(coeffs[0], _qCur.Y1Dc);
-                    for (int j = 1; j < 16; j++)
+
+                    for (var j = 1; j < 16; j++)
                     {
                         levels[j] = Vp8Quant.Quantize(coeffs[j], _qCur.Y1Ac);
                     }
 
                     deq[0] = Vp8Quant.Dequantize(levels[0], _qCur.Y1Dc);
-                    for (int j = 1; j < 16; j++)
+                    for (var j = 1; j < 16; j++)
                     {
                         deq[j] = Vp8Quant.Dequantize(levels[j], _qCur.Y1Ac);
                     }
 
                     Vp8Transform.InverseDct(deq, recRes);
                     long dist = 0;
-                    for (int i = 0; i < 16; i++)
+                    for (var i = 0; i < 16; i++)
                     {
-                        int v = pred[i] + recRes[i];
+                        var v = pred[i] + recRes[i];
                         v = v < 0 ? 0 : v > 255 ? 255 : v;
                         recon[i] = (byte)v;
-                        int e = src4[i] - v;
+                        var e = src4[i] - v;
                         dist += (long)e * e;
                     }
 
-                    double rate = Vp8Tokens.BModeCost(aboveMode, leftMode, m)
+                    var rate = Vp8Tokens.BModeCost(aboveMode, leftMode, m)
                         + BlockTokenCost(plane: 3, levels, firstCoeff: 0, ctxSb);
-                    double cost = dist + (lambda * rate);
+                    var cost = dist + (lambda * rate);
                     if (cost < bestCost)
                     {
                         bestCost = cost;
@@ -645,14 +640,16 @@ internal sealed class Vp8Encoder
                 // Finalize the winning sub-block with trellis-refined levels (§6.5). Reconstructing
                 // from the same levels we code keeps the next sub-block's prediction decoder-exact.
                 Vp8Predict.PredictSubBlock((Vp8Predict.Vp8SubMode)bestMode, a, p, l, pred);
-                for (int i = 0; i < 16; i++)
+
+                for (var i = 0; i < 16; i++)
                 {
                     residual[i] = src4[i] - pred[i];
                 }
 
                 Vp8Transform.ForwardDct(residual, coeffs);
                 levels[0] = Vp8Quant.Quantize(coeffs[0], _qCur.Y1Dc);
-                for (int j = 1; j < 16; j++)
+
+                for (var j = 1; j < 16; j++)
                 {
                     levels[j] = Vp8Quant.Quantize(coeffs[j], _qCur.Y1Ac);
                 }
@@ -660,7 +657,7 @@ internal sealed class Vp8Encoder
                 TrellisRefine(levels, coeffs, plane: 3, firstCoeff: 0, ctxSb, _qCur.Y1Dc, _qCur.Y1Ac, TrellisLambda(_qCur.Y1Ac));
 
                 deq[0] = Vp8Quant.Dequantize(levels[0], _qCur.Y1Dc);
-                for (int j = 1; j < 16; j++)
+                for (var j = 1; j < 16; j++)
                 {
                     deq[j] = Vp8Quant.Dequantize(levels[j], _qCur.Y1Ac);
                 }
@@ -668,8 +665,8 @@ internal sealed class Vp8Encoder
                 Vp8Transform.InverseDct(deq, recRes);
 
                 subModes[k] = (byte)bestMode;
-                bool anyNz = false;
-                for (int i = 0; i < 16; i++)
+                var anyNz = false;
+                for (var i = 0; i < 16; i++)
                 {
                     bLevels[(k * 16) + i] = levels[i];
                     if (levels[i] != 0)
@@ -679,11 +676,11 @@ internal sealed class Vp8Encoder
                 }
 
                 nzGrid[k] = (byte)(anyNz ? 1 : 0);
-                for (int r = 0; r < 4; r++)
+                for (var r = 0; r < 4; r++)
                 {
-                    for (int c = 0; c < 4; c++)
+                    for (var c = 0; c < 4; c++)
                     {
-                        int v = pred[(r * 4) + c] + recRes[(r * 4) + c];
+                        var v = pred[(r * 4) + c] + recRes[(r * 4) + c];
                         reconB[((sy * 4) + r) * 16 + (sx * 4) + c] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
                     }
                 }
@@ -704,9 +701,9 @@ internal sealed class Vp8Encoder
     /// </summary>
     private void BuildBPredTopRow(int bx, int by, int mbX, Span<byte> topRow)
     {
-        int rowBase = by * _strideY; // storage row for pixel y = by - 1 (border row when by == 0)
+        var rowBase = by * _strideY; // storage row for pixel y = by - 1 (border row when by == 0)
         topRow[0] = _recY[rowBase + bx];
-        for (int c = 0; c < 16; c++)
+        for (var c = 0; c < 16; c++)
         {
             topRow[1 + c] = _recY[rowBase + bx + 1 + c];
         }
@@ -717,12 +714,12 @@ internal sealed class Vp8Encoder
         }
         else if (mbX == _img.MbWidth - 1)
         {
-            byte rep = topRow[16]; // the (-1, 15) pixel
+            var rep = topRow[16]; // the (-1, 15) pixel
             topRow[17] = topRow[18] = topRow[19] = topRow[20] = rep;
         }
         else
         {
-            for (int i = 0; i < 4; i++)
+            for (var i = 0; i < 4; i++)
             {
                 topRow[17 + i] = _recY[rowBase + bx + 17 + i];
             }
@@ -738,25 +735,25 @@ internal sealed class Vp8Encoder
     /// </summary>
     private void GatherSubBlockNeighbors(int sx, int sy, int by, int mbX, ReadOnlySpan<byte> topRow, ReadOnlySpan<byte> reconB, Span<byte> a, out byte p, Span<byte> l)
     {
-        int bx = mbX * 16;
+        var bx = mbX * 16;
 
         if (sy == 0)
         {
-            for (int c = 0; c < 4; c++)
+            for (var c = 0; c < 4; c++)
             {
                 a[c] = topRow[1 + (sx * 4) + c];
             }
 
             if (sx == 3)
             {
-                for (int i = 0; i < 4; i++)
+                for (var i = 0; i < 4; i++)
                 {
                     a[4 + i] = topRow[17 + i];
                 }
             }
             else
             {
-                for (int i = 0; i < 4; i++)
+                for (var i = 0; i < 4; i++)
                 {
                     a[4 + i] = topRow[1 + ((sx + 1) * 4) + i];
                 }
@@ -766,22 +763,22 @@ internal sealed class Vp8Encoder
         }
         else
         {
-            int aboveRow = ((sy * 4) - 1) * 16;
-            for (int c = 0; c < 4; c++)
+            var aboveRow = ((sy * 4) - 1) * 16;
+            for (var c = 0; c < 4; c++)
             {
                 a[c] = reconB[aboveRow + (sx * 4) + c];
             }
 
             if (sx == 3)
             {
-                for (int i = 0; i < 4; i++)
+                for (var i = 0; i < 4; i++)
                 {
                     a[4 + i] = topRow[17 + i];
                 }
             }
             else
             {
-                for (int i = 0; i < 4; i++)
+                for (var i = 0; i < 4; i++)
                 {
                     a[4 + i] = reconB[aboveRow + ((sx + 1) * 4) + i];
                 }
@@ -792,14 +789,14 @@ internal sealed class Vp8Encoder
 
         if (sx == 0)
         {
-            for (int r = 0; r < 4; r++)
+            for (var r = 0; r < 4; r++)
             {
                 l[r] = _recY[((by + (sy * 4) + r + 1) * _strideY) + bx];
             }
         }
         else
         {
-            for (int r = 0; r < 4; r++)
+            for (var r = 0; r < 4; r++)
             {
                 l[r] = reconB[(((sy * 4) + r) * 16) + (sx * 4) - 1];
             }
@@ -811,14 +808,14 @@ internal sealed class Vp8Encoder
     {
         // No Y2 block: per RFC §13.3 the Y2 above/left context is left untouched, so it
         // carries the value from the most recent macroblock in this column/row that had Y2.
-        for (int sy = 0; sy < 4; sy++)
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
-                int aIdx = (mbX * 4) + sx;
-                int ctx = _aboveY[aIdx] + _leftY[sy];
-                byte nz = (byte)(CodeBlock(plane: 3, bLevels.Slice(k * 16, 16), firstCoeff: 0, ctx) ? 1 : 0);
+                var k = (sy * 4) + sx;
+                var aIdx = (mbX * 4) + sx;
+                var ctx = _aboveY[aIdx] + _leftY[sy];
+                var nz = (byte)(CodeBlock(plane: 3, bLevels.Slice(k * 16, 16), firstCoeff: 0, ctx) ? 1 : 0);
                 _aboveY[aIdx] = nz;
                 _leftY[sy] = nz;
             }
@@ -837,23 +834,23 @@ internal sealed class Vp8Encoder
         Span<int> coeffs = stackalloc int[16];
         Span<int> residual = stackalloc int[16];
 
-        for (int sy = 0; sy < 4; sy++)
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
+                var k = (sy * 4) + sx;
                 ExtractResidual(srcY, predY, sx * 4, sy * 4, 16, residual);
                 Vp8Transform.ForwardDct(residual, coeffs);
                 y2In[k] = coeffs[0];
                 yAcLevels[k * 16] = 0; // DC lives in Y2; never coded for plane 0 (firstCoeff 1)
-                for (int j = 1; j < 16; j++)
+                for (var j = 1; j < 16; j++)
                 {
                     yAcLevels[(k * 16) + j] = Vp8Quant.Quantize(coeffs[j], _qCur.Y1Ac);
                 }
 
                 if (trellis)
                 {
-                    int ctx = _aboveY[(mbX * 4) + sx] + _leftY[sy];
+                    var ctx = _aboveY[(mbX * 4) + sx] + _leftY[sy];
                     TrellisRefine(yAcLevels.Slice(k * 16, 16), coeffs, plane: 0, firstCoeff: 1, ctx, dcStep: 0, _qCur.Y1Ac, TrellisLambda(_qCur.Y1Ac));
                 }
             }
@@ -862,20 +859,20 @@ internal sealed class Vp8Encoder
         Span<int> y2Coeffs = stackalloc int[16];
         Vp8Transform.ForwardWht(y2In, y2Coeffs);
         y2Levels[0] = Vp8Quant.Quantize(y2Coeffs[0], _qCur.Y2Dc);
-        for (int j = 1; j < 16; j++)
+        for (var j = 1; j < 16; j++)
         {
             y2Levels[j] = Vp8Quant.Quantize(y2Coeffs[j], _qCur.Y2Ac);
         }
 
         if (trellis)
         {
-            int ctxY2 = _aboveY2[mbX] + _leftY2;
+            var ctxY2 = _aboveY2[mbX] + _leftY2;
             TrellisRefine(y2Levels, y2Coeffs, plane: 1, firstCoeff: 0, ctxY2, _qCur.Y2Dc, _qCur.Y2Ac, TrellisLambda(_qCur.Y2Ac));
         }
 
         Span<int> y2Deq = stackalloc int[16];
         y2Deq[0] = Vp8Quant.Dequantize(y2Levels[0], _qCur.Y2Dc);
-        for (int j = 1; j < 16; j++)
+        for (var j = 1; j < 16; j++)
         {
             y2Deq[j] = Vp8Quant.Dequantize(y2Levels[j], _qCur.Y2Ac);
         }
@@ -885,13 +882,13 @@ internal sealed class Vp8Encoder
 
         Span<int> recCoeffs = stackalloc int[16];
         Span<int> recResidual = stackalloc int[16];
-        for (int sy = 0; sy < 4; sy++)
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
+                var k = (sy * 4) + sx;
                 recCoeffs[0] = recDc[k];
-                for (int j = 1; j < 16; j++)
+                for (var j = 1; j < 16; j++)
                 {
                     recCoeffs[j] = Vp8Quant.Dequantize(yAcLevels[(k * 16) + j], _qCur.Y1Ac);
                 }
@@ -911,28 +908,28 @@ internal sealed class Vp8Encoder
         Span<int> recCoeffs = stackalloc int[16];
         Span<int> recResidual = stackalloc int[16];
 
-        for (int sy = 0; sy < 2; sy++)
+        for (var sy = 0; sy < 2; sy++)
         {
-            for (int sx = 0; sx < 2; sx++)
+            for (var sx = 0; sx < 2; sx++)
             {
-                int k = (sy * 2) + sx;
+                var k = (sy * 2) + sx;
                 ExtractResidual(src, pred, sx * 4, sy * 4, 8, residual);
                 Vp8Transform.ForwardDct(residual, coeffs);
 
                 levels[(k * 16) + 0] = Vp8Quant.Quantize(coeffs[0], _qCur.UvDc);
-                for (int j = 1; j < 16; j++)
+                for (var j = 1; j < 16; j++)
                 {
                     levels[(k * 16) + j] = Vp8Quant.Quantize(coeffs[j], _qCur.UvAc);
                 }
 
                 if (trellis)
                 {
-                    int ctx = above[(mbX * 2) + sx] + left[sy];
+                    var ctx = above[(mbX * 2) + sx] + left[sy];
                     TrellisRefine(levels.Slice(k * 16, 16), coeffs, plane: 2, firstCoeff: 0, ctx, _qCur.UvDc, _qCur.UvAc, TrellisLambda(_qCur.UvAc));
                 }
 
                 recCoeffs[0] = Vp8Quant.Dequantize(levels[(k * 16) + 0], _qCur.UvDc);
-                for (int j = 1; j < 16; j++)
+                for (var j = 1; j < 16; j++)
                 {
                     recCoeffs[j] = Vp8Quant.Dequantize(levels[(k * 16) + j], _qCur.UvAc);
                 }
@@ -946,13 +943,13 @@ internal sealed class Vp8Encoder
     /// <summary>Estimated token bits for the luma residual (Y2 plane 1 + 16 AC blocks plane 0).</summary>
     private double LumaRate(ReadOnlySpan<int> y2Levels, ReadOnlySpan<int> yAcLevels, int mbX)
     {
-        double cost = BlockTokenCost(plane: 1, y2Levels, firstCoeff: 0, _aboveY2[mbX] + _leftY2);
-        for (int sy = 0; sy < 4; sy++)
+        var cost = BlockTokenCost(plane: 1, y2Levels, firstCoeff: 0, _aboveY2[mbX] + _leftY2);
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
-                int ctx = _aboveY[(mbX * 4) + sx] + _leftY[sy];
+                var k = (sy * 4) + sx;
+                var ctx = _aboveY[(mbX * 4) + sx] + _leftY[sy];
                 cost += BlockTokenCost(plane: 0, yAcLevels.Slice(k * 16, 16), firstCoeff: 1, ctx);
             }
         }
@@ -964,12 +961,12 @@ internal sealed class Vp8Encoder
     private double ChromaPlaneRate(ReadOnlySpan<int> levels, int mbX, byte[] above, byte[] left)
     {
         double cost = 0;
-        for (int sy = 0; sy < 2; sy++)
+        for (var sy = 0; sy < 2; sy++)
         {
-            for (int sx = 0; sx < 2; sx++)
+            for (var sx = 0; sx < 2; sx++)
             {
-                int k = (sy * 2) + sx;
-                int ctx = above[(mbX * 2) + sx] + left[sy];
+                var k = (sy * 2) + sx;
+                var ctx = above[(mbX * 2) + sx] + left[sy];
                 cost += BlockTokenCost(plane: 2, levels.Slice(k * 16, 16), firstCoeff: 0, ctx);
             }
         }
@@ -985,12 +982,12 @@ internal sealed class Vp8Encoder
     /// </summary>
     private static double BlockTokenCost(int plane, ReadOnlySpan<int> levels, int firstCoeff, int ctx)
     {
-        ReadOnlySpan<byte> zigzag = Vp8Tokens.ZigZag;
-        ReadOnlySpan<byte> bands = Vp8Tokens.CoeffBands;
-        ReadOnlySpan<byte> defaults = Vp8DefaultProbs.DefaultCoeffProbs;
+        var zigzag = Vp8Tokens.ZigZag;
+        var bands = Vp8Tokens.CoeffBands;
+        var defaults = Vp8DefaultProbs.DefaultCoeffProbs;
 
-        int last = -1;
-        for (int i = firstCoeff; i < 16; i++)
+        var last = -1;
+        for (var i = firstCoeff; i < 16; i++)
         {
             if (levels[zigzag[i]] != 0)
             {
@@ -999,20 +996,20 @@ internal sealed class Vp8Encoder
         }
 
         double cost = 0;
-        bool skipEob = false;
-        int curCtx = ctx;
-        for (int i = firstCoeff; i < 16; i++)
+        var skipEob = false;
+        var curCtx = ctx;
+        for (var i = firstCoeff; i < 16; i++)
         {
-            ReadOnlySpan<byte> probs = defaults.Slice(Vp8DefaultProbs.Index(plane, bands[i], curCtx), 11);
+            var probs = defaults.Slice(Vp8DefaultProbs.Index(plane, bands[i], curCtx), 11);
             if (i > last)
             {
                 cost += Vp8Tokens.CoeffTokenCost(probs, Vp8Tokens.DctEob, skipEob);
                 break;
             }
 
-            int level = levels[zigzag[i]];
-            int abs = level < 0 ? -level : level;
-            int token = Vp8Tokens.ClassifyToken(abs);
+            var level = levels[zigzag[i]];
+            var abs = level < 0 ? -level : level;
+            var token = Vp8Tokens.ClassifyToken(abs);
             cost += Vp8Tokens.CoeffTokenCost(probs, token, skipEob);
 
             if (token == Vp8Tokens.Dct0)
@@ -1024,13 +1021,13 @@ internal sealed class Vp8Encoder
 
             if (token >= Vp8Tokens.DctCat1)
             {
-                int catIdx = token - Vp8Tokens.DctCat1;
-                int extra = abs - Vp8Tokens.CategoryBase[catIdx];
+                var catIdx = token - Vp8Tokens.DctCat1;
+                var extra = abs - Vp8Tokens.CategoryBase[catIdx];
                 int nbits = Vp8Tokens.CategoryExtraBits[catIdx];
-                byte[] cp = Vp8Tokens.CategoryProbs[catIdx];
-                for (int j = 0; j < nbits; j++)
+                var cp = Vp8Tokens.CategoryProbs[catIdx];
+                for (var j = 0; j < nbits; j++)
                 {
-                    int bit = (extra >> (nbits - 1 - j)) & 1;
+                    var bit = (extra >> (nbits - 1 - j)) & 1;
                     cost += Vp8Tokens.BoolCost(cp[j], bit);
                 }
             }
@@ -1044,9 +1041,9 @@ internal sealed class Vp8Encoder
     }
 
     // Rate-distortion-optimized ("trellis") quantization scale: lambda = scale * acStep².
-    // A standalone, generic RDOQ derived from first principles (not from libwebp). The
-    // distortion is in the (large) scaled forward-DCT domain, so this scale is smaller than
-    // the pixel-domain mode lambda. Tuned black-box vs cwebp: 0.01 sits at the knee of the
+    // A standalone, generic RDOQ derived from first principles. The distortion is in the
+    // (large) scaled forward-DCT domain, so this scale is smaller than the pixel-domain
+    // mode lambda. Tuned against cwebp: 0.01 sits at the knee of the
     // rate-distortion curve — it trims ~10-18% of the midrange bitrate at unchanged PSNR and
     // SSIM matching cwebp's, while larger values start degrading SSIM faster per byte saved.
     private const double TrellisLambdaScale = 0.01;
@@ -1064,29 +1061,29 @@ internal sealed class Vp8Encoder
     /// </summary>
     private void TrellisRefine(Span<int> levels, ReadOnlySpan<int> coeffs, int plane, int firstCoeff, int ctx, int dcStep, int acStep, double lambda)
     {
-        ReadOnlySpan<byte> zigzag = Vp8Tokens.ZigZag;
-        double best = TrellisCost(levels, coeffs, plane, firstCoeff, ctx, dcStep, acStep, lambda);
+        var zigzag = Vp8Tokens.ZigZag;
+        var best = TrellisCost(levels, coeffs, plane, firstCoeff, ctx, dcStep, acStep, lambda);
 
-        bool improved = true;
-        int guard = 0;
+        var improved = true;
+        var guard = 0;
         while (improved && guard++ < 8)
         {
             improved = false;
-            for (int i = 15; i >= firstCoeff; i--)
+            for (var i = 15; i >= firstCoeff; i--)
             {
                 int r = zigzag[i];
-                int lvl = levels[r];
+                var lvl = levels[r];
                 if (lvl == 0)
                 {
                     continue;
                 }
 
-                int towardZero = lvl - (lvl > 0 ? 1 : -1);
-                int chosen = lvl;
-                double chosenCost = best;
+                var towardZero = lvl - (lvl > 0 ? 1 : -1);
+                var chosen = lvl;
+                var chosenCost = best;
 
                 levels[r] = towardZero;
-                double c = TrellisCost(levels, coeffs, plane, firstCoeff, ctx, dcStep, acStep, lambda);
+                var c = TrellisCost(levels, coeffs, plane, firstCoeff, ctx, dcStep, acStep, lambda);
                 if (c < chosenCost)
                 {
                     chosen = towardZero;
@@ -1117,13 +1114,13 @@ internal sealed class Vp8Encoder
     /// <summary>Rate-distortion cost of a block's levels for the trellis: coefficient-domain SSE + λ·tokens.</summary>
     private static double TrellisCost(ReadOnlySpan<int> levels, ReadOnlySpan<int> coeffs, int plane, int firstCoeff, int ctx, int dcStep, int acStep, double lambda)
     {
-        ReadOnlySpan<byte> zigzag = Vp8Tokens.ZigZag;
+        var zigzag = Vp8Tokens.ZigZag;
         double dist = 0;
-        for (int i = firstCoeff; i < 16; i++)
+        for (var i = firstCoeff; i < 16; i++)
         {
             int r = zigzag[i];
-            int step = i == 0 ? dcStep : acStep;
-            double e = coeffs[r] - ((double)levels[r] * step);
+            var step = i == 0 ? dcStep : acStep;
+            var e = coeffs[r] - ((double)levels[r] * step);
             dist += e * e;
         }
 
@@ -1133,20 +1130,20 @@ internal sealed class Vp8Encoder
     private void CodeResiduals(int mbX, ReadOnlySpan<int> y2Levels, ReadOnlySpan<int> yAcLevels, ReadOnlySpan<int> uLevels, ReadOnlySpan<int> vLevels)
     {
         // Y2 block (plane 1).
-        int ctxY2 = _aboveY2[mbX] + _leftY2;
-        byte nzY2 = (byte)(CodeBlock(plane: 1, y2Levels, firstCoeff: 0, ctxY2) ? 1 : 0);
+        var ctxY2 = _aboveY2[mbX] + _leftY2;
+        var nzY2 = (byte)(CodeBlock(plane: 1, y2Levels, firstCoeff: 0, ctxY2) ? 1 : 0);
         _aboveY2[mbX] = nzY2;
         _leftY2 = nzY2;
 
         // 16 luma AC blocks (plane 0), raster sub-block order, DC lives in Y2.
-        for (int sy = 0; sy < 4; sy++)
+        for (var sy = 0; sy < 4; sy++)
         {
-            for (int sx = 0; sx < 4; sx++)
+            for (var sx = 0; sx < 4; sx++)
             {
-                int k = (sy * 4) + sx;
-                int aIdx = (mbX * 4) + sx;
-                int ctx = _aboveY[aIdx] + _leftY[sy];
-                byte nz = (byte)(CodeBlock(plane: 0, yAcLevels.Slice(k * 16, 16), firstCoeff: 1, ctx) ? 1 : 0);
+                var k = (sy * 4) + sx;
+                var aIdx = (mbX * 4) + sx;
+                var ctx = _aboveY[aIdx] + _leftY[sy];
+                var nz = (byte)(CodeBlock(plane: 0, yAcLevels.Slice(k * 16, 16), firstCoeff: 1, ctx) ? 1 : 0);
                 _aboveY[aIdx] = nz;
                 _leftY[sy] = nz;
             }
@@ -1158,14 +1155,14 @@ internal sealed class Vp8Encoder
 
     private void CodeChromaResiduals(int mbX, byte[] above, byte[] left, ReadOnlySpan<int> levels)
     {
-        for (int sy = 0; sy < 2; sy++)
+        for (var sy = 0; sy < 2; sy++)
         {
-            for (int sx = 0; sx < 2; sx++)
+            for (var sx = 0; sx < 2; sx++)
             {
-                int k = (sy * 2) + sx;
-                int aIdx = (mbX * 2) + sx;
-                int ctx = above[aIdx] + left[sy];
-                byte nz = (byte)(CodeBlock(plane: 2, levels.Slice(k * 16, 16), firstCoeff: 0, ctx) ? 1 : 0);
+                var k = (sy * 2) + sx;
+                var aIdx = (mbX * 2) + sx;
+                var ctx = above[aIdx] + left[sy];
+                var nz = (byte)(CodeBlock(plane: 2, levels.Slice(k * 16, 16), firstCoeff: 0, ctx) ? 1 : 0);
                 above[aIdx] = nz;
                 left[sy] = nz;
             }
@@ -1175,12 +1172,13 @@ internal sealed class Vp8Encoder
     /// <summary>Codes one transform block's coefficients (RFC 6386 §13.3). Returns whether any were non-zero.</summary>
     private bool CodeBlock(int plane, ReadOnlySpan<int> levels, int firstCoeff, int ctx)
     {
-        ReadOnlySpan<byte> zigzag = Vp8Tokens.ZigZag;
-        ReadOnlySpan<byte> bands = Vp8Tokens.CoeffBands;
-        ReadOnlySpan<byte> defaults = Vp8DefaultProbs.DefaultCoeffProbs;
+        var zigzag = Vp8Tokens.ZigZag;
+        var bands = Vp8Tokens.CoeffBands;
+        var defaults = Vp8DefaultProbs.DefaultCoeffProbs;
 
-        int last = -1;
-        for (int i = firstCoeff; i < 16; i++)
+        var last = -1;
+        for (
+var i = firstCoeff; i < 16; i++)
         {
             if (levels[zigzag[i]] != 0)
             {
@@ -1188,20 +1186,20 @@ internal sealed class Vp8Encoder
             }
         }
 
-        bool skipEob = false;
-        int curCtx = ctx;
-        for (int i = firstCoeff; i < 16; i++)
+        var skipEob = false;
+        var curCtx = ctx;
+        for (var i = firstCoeff; i < 16; i++)
         {
-            ReadOnlySpan<byte> probs = defaults.Slice(Vp8DefaultProbs.Index(plane, bands[i], curCtx), 11);
+            var probs = defaults.Slice(Vp8DefaultProbs.Index(plane, bands[i], curCtx), 11);
             if (i > last)
             {
                 Vp8Tokens.WriteCoeffToken(_tokens, probs, Vp8Tokens.DctEob, skipEob);
                 break;
             }
 
-            int level = levels[zigzag[i]];
-            int abs = level < 0 ? -level : level;
-            int token = Vp8Tokens.ClassifyToken(abs);
+            var level = levels[zigzag[i]];
+            var abs = level < 0 ? -level : level;
+            var token = Vp8Tokens.ClassifyToken(abs);
             Vp8Tokens.WriteCoeffToken(_tokens, probs, token, skipEob);
 
             if (token == Vp8Tokens.Dct0)
@@ -1213,13 +1211,13 @@ internal sealed class Vp8Encoder
 
             if (token >= Vp8Tokens.DctCat1)
             {
-                int catIdx = token - Vp8Tokens.DctCat1;
-                int extra = abs - Vp8Tokens.CategoryBase[catIdx];
+                var catIdx = token - Vp8Tokens.DctCat1;
+                var extra = abs - Vp8Tokens.CategoryBase[catIdx];
                 int nbits = Vp8Tokens.CategoryExtraBits[catIdx];
-                byte[] cp = Vp8Tokens.CategoryProbs[catIdx];
-                for (int j = 0; j < nbits; j++)
+                var cp = Vp8Tokens.CategoryProbs[catIdx];
+                for (var j = 0; j < nbits; j++)
                 {
-                    int bit = (extra >> (nbits - 1 - j)) & 1;
+                    var bit = (extra >> (nbits - 1 - j)) & 1;
                     _tokens.WriteBool(cp[j], bit);
                 }
             }
@@ -1238,13 +1236,13 @@ internal sealed class Vp8Encoder
         Span<byte> left = stackalloc byte[16];
 
         // Stored at (y+1, x+1); the border row/col give decoder-correct edge values.
-        int topRow = by * stride;          // storage row for pixel y = by-1
-        for (int i = 0; i < size; i++)
+        var topRow = by * stride;          // storage row for pixel y = by-1
+        for (var i = 0; i < size; i++)
         {
             above[i] = recPlane[topRow + bx + 1 + i];
         }
 
-        for (int i = 0; i < size; i++)
+        for (var i = 0; i < size; i++)
         {
             left[i] = recPlane[((by + 1 + i) * stride) + bx];
         }
@@ -1256,13 +1254,13 @@ internal sealed class Vp8Encoder
     /// <summary>Reconstructs one 4x4 sub-block into a block-local raster buffer (clamped).</summary>
     private static void StoreReconstructionToBlock(Span<byte> reconBlock, int blockStride, int localX, int localY, ReadOnlySpan<byte> pred, int predStride, ReadOnlySpan<int> residual)
     {
-        for (int cy = 0; cy < 4; cy++)
+        for (var cy = 0; cy < 4; cy++)
         {
-            int predRow = (localY + cy) * predStride;
-            int recRow = ((localY + cy) * blockStride) + localX;
-            for (int cx = 0; cx < 4; cx++)
+            var predRow = (localY + cy) * predStride;
+            var recRow = ((localY + cy) * blockStride) + localX;
+            for (var cx = 0; cx < 4; cx++)
             {
-                int v = pred[predRow + localX + cx] + residual[(cy * 4) + cx];
+                var v = pred[predRow + localX + cx] + residual[(cy * 4) + cx];
                 reconBlock[recRow + cx] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
             }
         }
@@ -1271,11 +1269,11 @@ internal sealed class Vp8Encoder
     /// <summary>Copies a reconstructed block (block-local raster) into a bordered plane at (px, py).</summary>
     private static void CommitBlockToPlane(byte[] recPlane, int stride, int px, int py, ReadOnlySpan<byte> reconBlock, int blockSize)
     {
-        for (int y = 0; y < blockSize; y++)
+        for (var y = 0; y < blockSize; y++)
         {
-            int src = y * blockSize;
-            int dst = ((py + y + 1) * stride) + px + 1;
-            for (int x = 0; x < blockSize; x++)
+            var src = y * blockSize;
+            var dst = ((py + y + 1) * stride) + px + 1;
+            for (var x = 0; x < blockSize; x++)
             {
                 recPlane[dst + x] = reconBlock[src + x];
             }
@@ -1284,10 +1282,10 @@ internal sealed class Vp8Encoder
 
     private static void ExtractBlock(byte[] plane, int planeStride, int bx, int by, int size, Span<int> output)
     {
-        for (int y = 0; y < size; y++)
+        for (var y = 0; y < size; y++)
         {
-            int row = (by + y) * planeStride;
-            for (int x = 0; x < size; x++)
+            var row = (by + y) * planeStride;
+            for (var x = 0; x < size; x++)
             {
                 output[(y * size) + x] = plane[row + bx + x];
             }
@@ -1296,12 +1294,12 @@ internal sealed class Vp8Encoder
 
     private static void ExtractResidual(ReadOnlySpan<int> src, ReadOnlySpan<byte> pred, int localX, int localY, int blockStride, Span<int> residual)
     {
-        for (int cy = 0; cy < 4; cy++)
+        for (var cy = 0; cy < 4; cy++)
         {
-            int row = (localY + cy) * blockStride;
-            for (int cx = 0; cx < 4; cx++)
+            var row = (localY + cy) * blockStride;
+            for (var cx = 0; cx < 4; cx++)
             {
-                int idx = row + localX + cx;
+                var idx = row + localX + cx;
                 residual[(cy * 4) + cx] = src[idx] - pred[idx];
             }
         }
@@ -1310,9 +1308,9 @@ internal sealed class Vp8Encoder
     private static long Sse(ReadOnlySpan<int> src, ReadOnlySpan<byte> pred)
     {
         long sse = 0;
-        for (int i = 0; i < src.Length; i++)
+        for (var i = 0; i < src.Length; i++)
         {
-            int d = src[i] - pred[i];
+            var d = src[i] - pred[i];
             sse += (long)d * d;
         }
 
@@ -1321,12 +1319,12 @@ internal sealed class Vp8Encoder
 
     private static void InitBorder(byte[] plane, int stride, int rows)
     {
-        for (int x = 0; x < stride; x++)
+        for (var x = 0; x < stride; x++)
         {
             plane[x] = 127; // top border row (and the top-left corner)
         }
 
-        for (int y = 1; y < rows; y++)
+        for (var y = 1; y < rows; y++)
         {
             plane[y * stride] = 129; // left border column
         }
@@ -1334,8 +1332,8 @@ internal sealed class Vp8Encoder
 
     private byte[] Assemble(int width, int height)
     {
-        int firstPartSize = _header.Length;
-        uint tag = 0u                       // key_frame = 0
+        var firstPartSize = _header.Length;
+        var tag = 0u                       // key_frame = 0
             | (0u << 1)                     // version = 0
             | (1u << 4)                     // show_frame = 1
             | ((uint)firstPartSize << 5);   // first partition size (19 bits)
@@ -1347,8 +1345,8 @@ internal sealed class Vp8Encoder
         // the macroblock count, not by reaching the physical end). Beyond matching the
         // reference, this keeps the VP8 RIFF chunk even so decoders that don't skip the
         // chunk's RIFF pad byte in the extended (VP8X + alpha) layout still parse it.
-        int payload = 3 + 7 + _header.Length + _tokens.Length;
-        int total = (payload & 1) == 1 ? payload + 1 : payload;
+        var payload = 3 + 7 + _header.Length + _tokens.Length;
+        var total = (payload & 1) == 1 ? payload + 1 : payload;
         var result = new byte[total];
         result[0] = (byte)(tag & 0xFF);
         result[1] = (byte)((tag >> 8) & 0xFF);

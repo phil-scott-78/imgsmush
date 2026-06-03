@@ -14,9 +14,9 @@ public sealed class CanonicalHuffmanTests
 {
     private static void AssertValidPrefixCode(byte[] lengths, int maxLength = CanonicalHuffman.MaxCodeLength)
     {
-        int used = 0;
+        var used = 0;
         double kraft = 0;
-        foreach (byte len in lengths)
+        foreach (var len in lengths)
         {
             if (len == 0)
             {
@@ -24,7 +24,7 @@ public sealed class CanonicalHuffmanTests
             }
 
             used++;
-            Assert.InRange((int)len, 1, maxLength);
+            Assert.InRange(len, 1, maxLength);
             kraft += Math.Pow(2, -len);
         }
 
@@ -35,9 +35,9 @@ public sealed class CanonicalHuffmanTests
         }
 
         // Prefix-free: no canonical code is a prefix of another.
-        ushort[] codes = CanonicalHuffman.BuildCanonicalCodes(lengths);
+        var codes = CanonicalHuffman.BuildCanonicalCodes(lengths);
         var entries = new List<(int len, int code)>();
-        for (int s = 0; s < lengths.Length; s++)
+        for (var s = 0; s < lengths.Length; s++)
         {
             if (lengths[s] != 0)
             {
@@ -45,9 +45,9 @@ public sealed class CanonicalHuffmanTests
             }
         }
 
-        for (int i = 0; i < entries.Count; i++)
+        for (var i = 0; i < entries.Count; i++)
         {
-            for (int j = 0; j < entries.Count; j++)
+            for (var j = 0; j < entries.Count; j++)
             {
                 if (i == j)
                 {
@@ -58,7 +58,7 @@ public sealed class CanonicalHuffmanTests
                 var (lj, cj) = entries[j];
                 if (li <= lj)
                 {
-                    int prefixOfJ = cj >> (lj - li);
+                    var prefixOfJ = cj >> (lj - li);
                     Assert.False(prefixOfJ == ci, $"code {i} is a prefix of code {j}");
                 }
             }
@@ -67,11 +67,11 @@ public sealed class CanonicalHuffmanTests
 
     private static void AssertSymbolStreamRoundTrips(byte[] lengths, int[] symbolStream)
     {
-        ushort[] reversed = CanonicalHuffman.BuildReversedCodes(lengths);
-        ushort[] canonical = CanonicalHuffman.BuildCanonicalCodes(lengths);
+        var reversed = CanonicalHuffman.BuildReversedCodes(lengths);
+        var canonical = CanonicalHuffman.BuildCanonicalCodes(lengths);
 
         var writer = new Vp8lBitWriter();
-        foreach (int sym in symbolStream)
+        foreach (var sym in symbolStream)
         {
             writer.PutBits(reversed[sym], lengths[sym]);
         }
@@ -80,7 +80,7 @@ public sealed class CanonicalHuffmanTests
 
         var table = Vp8lBitReader.BuildDecodeTable(lengths, canonical);
         var reader = new Vp8lBitReader(writer.WrittenBytes);
-        foreach (int expected in symbolStream)
+        foreach (var expected in symbolStream)
         {
             Assert.Equal(expected, reader.DecodeSymbol(table, lengths, canonical));
         }
@@ -93,10 +93,10 @@ public sealed class CanonicalHuffmanTests
     public void RandomHistogram_BuildsValidCode_AndRoundTrips(int seed)
     {
         var rng = new Random(seed);
-        int numSymbols = rng.Next(2, 280);
+        var numSymbols = rng.Next(2, 280);
         var hist = new int[numSymbols];
-        int nonZero = 0;
-        for (int i = 0; i < numSymbols; i++)
+        var nonZero = 0;
+        for (var i = 0; i < numSymbols; i++)
         {
             // Mix of zeros and a wide range of frequencies.
             hist[i] = rng.Next(0, 4) == 0 ? 0 : rng.Next(1, 100_000);
@@ -112,12 +112,12 @@ public sealed class CanonicalHuffmanTests
             hist[1] = 9;
         }
 
-        byte[] lengths = CanonicalHuffman.BuildCodeLengths(hist);
+        var lengths = CanonicalHuffman.BuildCodeLengths(hist);
         AssertValidPrefixCode(lengths);
 
         // Build a symbol stream weighted by the histogram and round-trip it.
         var stream = new int[3000];
-        for (int i = 0; i < stream.Length; i++)
+        for (var i = 0; i < stream.Length; i++)
         {
             int s;
             do
@@ -140,18 +140,18 @@ public sealed class CanonicalHuffmanTests
         const int n = 40;
         var hist = new int[n];
         long a = 1, b = 1;
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
             hist[i] = (int)Math.Min(a, int.MaxValue / 2);
-            long next = a + b;
+            var next = a + b;
             a = b;
             b = next;
         }
 
-        byte[] lengths = CanonicalHuffman.BuildCodeLengths(hist);
+        var lengths = CanonicalHuffman.BuildCodeLengths(hist);
 
-        int maxLen = 0;
-        foreach (byte len in lengths)
+        var maxLen = 0;
+        foreach (var len in lengths)
         {
             maxLen = Math.Max(maxLen, len);
         }
@@ -161,7 +161,7 @@ public sealed class CanonicalHuffmanTests
 
         var stream = new int[2000];
         var rng = new Random(12345);
-        for (int i = 0; i < stream.Length; i++)
+        for (var i = 0; i < stream.Length; i++)
         {
             stream[i] = rng.Next(n);
         }
@@ -174,10 +174,10 @@ public sealed class CanonicalHuffmanTests
     {
         var hist = new int[10];
         hist[4] = 42;
-        byte[] lengths = CanonicalHuffman.BuildCodeLengths(hist);
+        var lengths = CanonicalHuffman.BuildCodeLengths(hist);
 
         Assert.Equal(1, lengths[4]);
-        for (int i = 0; i < lengths.Length; i++)
+        for (var i = 0; i < lengths.Length; i++)
         {
             if (i != 4)
             {
@@ -194,7 +194,7 @@ public sealed class CanonicalHuffmanTests
         var hist = new int[5];
         hist[1] = 3;
         hist[3] = 7;
-        byte[] lengths = CanonicalHuffman.BuildCodeLengths(hist);
+        var lengths = CanonicalHuffman.BuildCodeLengths(hist);
 
         Assert.Equal(1, lengths[1]);
         Assert.Equal(1, lengths[3]);
@@ -205,11 +205,11 @@ public sealed class CanonicalHuffmanTests
     [Fact]
     public void ReverseBits_IsItsOwnInverse()
     {
-        for (int len = 1; len <= 15; len++)
+        for (var len = 1; len <= 15; len++)
         {
-            for (int v = 0; v < (1 << len); v++)
+            for (var v = 0; v < (1 << len); v++)
             {
-                int r = CanonicalHuffman.ReverseBits(v, len);
+                var r = CanonicalHuffman.ReverseBits(v, len);
                 Assert.Equal(v, CanonicalHuffman.ReverseBits(r, len));
             }
         }

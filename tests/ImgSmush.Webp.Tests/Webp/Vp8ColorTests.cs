@@ -50,19 +50,19 @@ public sealed class Vp8ColorTests
         const int w = 3;
         const int h = 1;
         var rgba = new byte[w * h * 4];
-        for (int x = 0; x < w; x++)
+        for (var x = 0; x < w; x++)
         {
-            int o = x * 4;
-            byte v = (byte)(40 + (x * 80));
+            var o = x * 4;
+            var v = (byte)(40 + (x * 80));
             rgba[o] = v;
             rgba[o + 1] = v;
             rgba[o + 2] = v;
             rgba[o + 3] = 255;
         }
 
-        Vp8YuvImage image = Vp8Color.FromRgba(rgba, w, h);
+        var image = Vp8Color.FromRgba(rgba, w, h);
         int last = image.Y[2];
-        for (int x = 3; x < image.PaddedWidth; x++)
+        for (var x = 3; x < image.PaddedWidth; x++)
         {
             Assert.Equal(last, image.Y[x]); // replicated last column
         }
@@ -70,15 +70,15 @@ public sealed class Vp8ColorTests
 
     private static void AssertRoundTrip(byte[] rgba, int w, int h, int tolerance)
     {
-        Vp8YuvImage image = Vp8Color.FromRgba(rgba, w, h);
-        for (int y = 0; y < h; y++)
+        var image = Vp8Color.FromRgba(rgba, w, h);
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
                 int yv = image.Y[(y * image.PaddedWidth) + x];
-                int ci = ((y / 2) * image.ChromaWidth) + (x / 2);
-                (byte r, byte g, byte b) = Vp8Color.YuvToRgb(yv, image.U[ci], image.V[ci]);
-                int o = ((y * w) + x) * 4;
+                var ci = ((y / 2) * image.ChromaWidth) + (x / 2);
+                (var r, var g, var b) = Vp8Color.YuvToRgb(yv, image.U[ci], image.V[ci]);
+                var o = ((y * w) + x) * 4;
                 Assert.True(Math.Abs(r - rgba[o]) <= tolerance, $"R {r} vs {rgba[o]}");
                 Assert.True(Math.Abs(g - rgba[o + 1]) <= tolerance, $"G {g} vs {rgba[o + 1]}");
                 Assert.True(Math.Abs(b - rgba[o + 2]) <= tolerance, $"B {b} vs {rgba[o + 2]}");
@@ -95,9 +95,9 @@ public sealed class Vp8ColorTests
         const int w = 18;
         const int h = 18;
         var rgba = new byte[w * h * 4];
-        for (int i = 0; i < w * h; i++)
+        for (var i = 0; i < w * h; i++)
         {
-            int o = i * 4;
+            var o = i * 4;
             rgba[o] = (byte)r;
             rgba[o + 1] = (byte)g;
             rgba[o + 2] = (byte)b;
@@ -114,12 +114,12 @@ public sealed class Vp8ColorTests
         const int w = 64;
         const int h = 32;
         var rgba = new byte[w * h * 4];
-        for (int y = 0; y < h; y++)
+        for (var y = 0; y < h; y++)
         {
-            for (int x = 0; x < w; x++)
+            for (var x = 0; x < w; x++)
             {
-                int o = ((y * w) + x) * 4;
-                byte v = (byte)(x * 255 / (w - 1));
+                var o = ((y * w) + x) * 4;
+                var v = (byte)(x * 255 / (w - 1));
                 rgba[o] = v;
                 rgba[o + 1] = v;
                 rgba[o + 2] = v;

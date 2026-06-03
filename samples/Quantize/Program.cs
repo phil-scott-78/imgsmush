@@ -24,7 +24,7 @@ for (var y = 0; y < height; y++)
 var options = new SmushOptions { MaxColors = 64, Speed = 3 };
 
 // One call returns the palette + per-pixel index map and a quality score.
-SmushResult result = Smush.Quantize(rgba, width, height, options);
+var result = Smush.Quantize(rgba, width, height, options);
 
 var outputPath = Path.Combine(AppContext.BaseDirectory, "gradient-quantized.png");
 result.SavePng(outputPath);
@@ -34,5 +34,27 @@ Console.WriteLine($"Achieved quality:  {result.Quality}");
 Console.WriteLine($"Wrote indexed PNG: {outputPath}");
 
 // Shortcut when you only want the encoded PNG bytes:
-byte[] png = Smush.ToPng(rgba, width, height, options);
+var png = Smush.ToPng(rgba, width, height, options);
 Console.WriteLine($"Encoded PNG bytes: {png.Length}");
+
+// Responsive set: resize + convert + smush the one original into several sizes for a
+// <picture> element. Downscaling happens in linear light from the full-res original;
+// the set returns bytes + metadata (you build the markup yourself).
+var set = Smush.GenerateResponsiveSet(rgba, width, height, new ResponsiveOptions
+{
+    Format = ResponsiveFormat.WebpLossy,
+    Webp = new WebpOptions { Quality = 80 },
+    Targets =
+    {
+        ResponsiveTarget.Original("original"),
+        ResponsiveTarget.Width("md", 128),
+        ResponsiveTarget.Width("sm", 64),
+    },
+});
+
+Console.WriteLine();
+Console.WriteLine("Responsive set:");
+foreach (var v in set.Variants)
+{
+    Console.WriteLine($"  {v.Name,-8} {v.Width}x{v.Height,-4} {v.Format} {v.ByteLength} bytes");
+}

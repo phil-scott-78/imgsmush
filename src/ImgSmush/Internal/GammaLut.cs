@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
 
 namespace ImgSmush.Internal;
 
@@ -11,12 +8,12 @@ namespace ImgSmush.Internal;
 /// engine default, whose exact transfer function is chosen by
 /// <see cref="EngineTuning.GammaMode"/>: either a single power law (2.2) or the
 /// IEC 61966-2-1 sRGB piecewise curve. A user-supplied <c>Gamma != 0</c> always
-/// uses a strict power law and ignores the mode. See Spec 01 §2.
+/// uses a strict power law and ignores the mode.
 /// </summary>
 internal readonly struct GammaLut
 {
     /// <summary>The effective sRGB-approximation gamma used when Gamma == 0.</summary>
-    public const double DefaultGamma = 2.2; // tunable against oracle
+    public const double DefaultGamma = 2.2; // tunable
 
     // --- IEC 61966-2-1 sRGB transfer-function constants ---
     // Encoding (linear -> sRGB):  v = 12.92*L              for L <= LinearThreshold
@@ -62,7 +59,7 @@ internal readonly struct GammaLut
 
     /// <summary>
     /// Inverse path: converts a straight-alpha gamma-corrected float in
-    /// <c>[0, 1]</c> to a byte. See Spec 01 §2.3.
+    /// <c>[0, 1]</c> to a byte.
     /// The decoding direction undoes the forward encoding
     /// (<c>linear = decode(clamp(v))</c>) before scaling to 8 bits with
     /// round-half-away-from-zero. Uses the sRGB piecewise inverse when this LUT
@@ -74,8 +71,8 @@ internal readonly struct GammaLut
     public byte InverseChannel(float v)
     {
         double clamped = Math.Clamp(v, 0f, 1f);
-        double linear = _srgb ? SrgbDecode(clamped) : Math.Pow(clamped, _gamma);
-        double scaled = Math.Round(linear * 255.0, MidpointRounding.AwayFromZero);
+        var linear = _srgb ? SrgbDecode(clamped) : Math.Pow(clamped, _gamma);
+        var scaled = Math.Round(linear * 255.0, MidpointRounding.AwayFromZero);
         // Guard against tiny FP overshoot past the clamp bound.
         if (scaled <= 0.0)
         {
@@ -97,7 +94,7 @@ internal readonly struct GammaLut
     /// <c>Forward[i] = (i / 255)^(1/2.2)</c>; <see cref="GammaMode.SrgbPiecewise"/>
     /// uses the IEC 61966-2-1 sRGB encoding curve (treating <c>i/255</c> as the
     /// linear value). A user-supplied <c>gamma &gt; 0</c> always uses the power
-    /// law and ignores the mode. See Spec 01 §2.2.
+    /// law and ignores the mode.
     /// </summary>
     /// <param name="gamma">User gamma; <c>0</c> =&gt; engine default.</param>
     /// <returns>The constructed look-up tables.</returns>
@@ -105,12 +102,12 @@ internal readonly struct GammaLut
     {
         // Only the engine default (gamma == 0) consults the sRGB-piecewise mode;
         // an explicit user gamma is always a strict power law.
-        bool srgb = gamma <= 0.0 && EngineTuning.GammaMode == GammaMode.SrgbPiecewise;
+        var srgb = gamma <= 0.0 && EngineTuning.GammaMode == GammaMode.SrgbPiecewise;
 
         if (srgb)
         {
             var forwardSrgb = new float[256];
-            for (int i = 0; i < forwardSrgb.Length; i++)
+            for (var i = 0; i < forwardSrgb.Length; i++)
             {
                 forwardSrgb[i] = (float)SrgbEncode(i / 255.0);
             }
@@ -120,11 +117,11 @@ internal readonly struct GammaLut
             return new GammaLut(forwardSrgb, DefaultGamma, srgb: true);
         }
 
-        double g = gamma <= 0.0 ? DefaultGamma : gamma;
-        double exp = 1.0 / g;
+        var g = gamma <= 0.0 ? DefaultGamma : gamma;
+        var exp = 1.0 / g;
 
         var forward = new float[256];
-        for (int i = 0; i < forward.Length; i++)
+        for (var i = 0; i < forward.Length; i++)
         {
             forward[i] = (float)Math.Pow(i / 255.0, exp);
         }

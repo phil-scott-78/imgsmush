@@ -1,16 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Part of ImgSmush - a clean-room, pure-C# image color quantizer with no code
-// derived from the GPL libimagequant/imagequant sources; written solely from the
-// specs in docs/port-spec. See LICENSE.
-
-// -----------------------------------------------------------------------------
-// Clean-room pure-C# reimplementation of the well-known quantization techniques
-// (median cut, k-means / Voronoi iteration, vantage-point nearest-color search,
-// and standards-compliant indexed-PNG encoding). This code contains NO code
-// derived from the GPL libimagequant / imagequant sources; it was written solely
-// from the design specs in docs/port-spec and general public descriptions of
-// these algorithms. Intended for permissive licensing.
-// -----------------------------------------------------------------------------
 
 using ImgSmush.Internal;
 using ImgSmush.Internal.Webp;
@@ -21,7 +9,7 @@ namespace ImgSmush;
 /// Public entry point for the standalone, pure-C# ImgSmush color quantizer.
 /// Converts 32-bit RGBA images into an 8-bit palette (indexed) representation.
 /// </summary>
-public static class Smush
+public static partial class Smush
 {
     /// <summary>
     /// Quantizes a tightly-packed RGBA8 image into a palette plus per-pixel
@@ -54,7 +42,7 @@ public static class Smush
             throw new ArgumentOutOfRangeException(nameof(height), height, "Height must be positive.");
         }
 
-        long required = (long)width * height * 4;
+        var required = (long)width * height * 4;
         if (rgba.Length < required)
         {
             throw new ArgumentException(
@@ -62,63 +50,63 @@ public static class Smush
                 nameof(rgba));
         }
 
-        SmushOptions opts = (options ?? new SmushOptions()).Validated();
+        var opts = (options ?? new SmushOptions()).Validated();
 
-        GammaLut gammaLut = GammaLut.Build(opts.Gamma);
+        var gammaLut = GammaLut.Build(opts.Gamma);
 
-        // --- Histogram (Spec 02). Weight == raw pixel counts. ---
-        HistItem[] histogram = Histogram.Build(rgba, width, height, opts, gammaLut);
+        // --- Histogram. Weight == raw pixel counts. ---
+        var histogram = Histogram.Build(rgba, width, height, opts, gammaLut);
 
         // Degenerate input (e.g. zero unique colors): emit a single black entry so
         // the result is always a valid 1-color indexed image.
         if (histogram.Length == 0)
         {
             byte[] fallbackPalette = [0, 0, 0, 0];
-            byte[] fallbackIndices = new byte[width * height];
+            var fallbackIndices = new byte[width * height];
             return new SmushResult(width, height, fallbackPalette, fallbackIndices, 100);
         }
 
-        // --- Weight normalization (Group C note 1) ---
+        // --- Weight normalization ---
         // Histogram weights are raw pixel counts; KMeans/feedback assume weights
         // sum to 1 so that total weighted squared error lands in [0, 1]. Median-cut
         // is scale-invariant w.r.t. weight, so normalizing up front is safe for the
         // whole pipeline.
         double totalWeight = 0;
-        for (int i = 0; i < histogram.Length; i++)
+        for (var i = 0; i < histogram.Length; i++)
         {
             totalWeight += histogram[i].Weight;
         }
 
         if (totalWeight > 0)
         {
-            float invTotal = (float)(1.0 / totalWeight);
-            for (int i = 0; i < histogram.Length; i++)
+            var invTotal = (float)(1.0 / totalWeight);
+            for (var i = 0; i < histogram.Length; i++)
             {
                 histogram[i].Weight *= invTotal;
             }
         }
 
-        // --- Median cut (Spec 03): initial palette ---
-        List<ColorBox> boxes = MedianCut.Cut(histogram, opts.MaxColors);
+        // --- Median cut: initial palette ---
+        var boxes = MedianCut.Cut(histogram, opts.MaxColors);
 
         var medianCutPalette = new FPixel[boxes.Count];
-        for (int i = 0; i < boxes.Count; i++)
+        for (var i = 0; i < boxes.Count; i++)
         {
             medianCutPalette[i] = boxes[i].Centroid;
         }
 
         // Measure the raw median-cut palette error against the histogram.
         var medianCutMap = new NearestMap(medianCutPalette);
-        float medianCutError = KMeans.ComputeError(histogram, medianCutMap);
+        var medianCutError = KMeans.ComputeError(histogram, medianCutMap);
 
-        // --- K-means refinement (Spec 04) ---
+        // --- K-means refinement ---
         var kMeansPalette = new FPixel[medianCutPalette.Length];
         Array.Copy(medianCutPalette, kMeansPalette, medianCutPalette.Length);
-        int iterations = KMeans.IterationsForSpeed(opts.Speed);
-        float kMeansError = KMeans.Run(kMeansPalette, histogram, iterations);
+        var iterations = KMeans.IterationsForSpeed(opts.Speed);
+        var kMeansError = KMeans.Run(kMeansPalette, histogram, iterations);
 
         // --- Feedback: pick the better candidate, score quality, gate MinQuality ---
-        (FPixel[] bestPalette, int quality) = QuantizationFeedback.SelectBest(
+        (var bestPalette, var quality) = QuantizationFeedback.SelectBest(
             medianCutPalette,
             medianCutError,
             kMeansPalette,
@@ -126,37 +114,12 @@ public static class Smush
             histogram,
             opts.MinQuality);
 
-        // --- Palette emission: FPixel -> RGBA8 (Group C note 3 keeps the
-        // power-law inverse consistent with the histogram forward curve). ---
-        var paletteBytes = new byte[bestPalette.Length * 4];
-        for (int i = 0; i < bestPalette.Length; i++)
-        {
-            Rgba8 c = bestPalette[i].ToRgba8(gammaLut);
-            int o = i * 4;
-            paletteBytes[o + 0] = c.R;
-            paletteBytes[o + 1] = c.G;
-            paletteBytes[o + 2] = c.B;
-            paletteBytes[o + 3] = c.A;
-        }
-
-        // --- Remap (Spec 05 §3): per-pixel palette assignment ---
-        // DitheringLevel == 0 -> plain nearest-color. DitheringLevel > 0 ->
-        // serpentine Floyd-Steinberg error diffusion, with per-pixel dither
-        // strength modulated by an edge/contrast map so flat regions stay clean.
-        var remapMap = new NearestMap(bestPalette);
-        byte[] indices;
-        if (opts.DitheringLevel > 0f)
-        {
-            var contrast = new ContrastMap(rgba, width, height, gammaLut);
-            indices = RemapDither.Remap(
-                rgba, width, height, remapMap, bestPalette, contrast, opts.DitheringLevel, gammaLut);
-        }
-        else
-        {
-            indices = Remap.RemapNoDither(rgba, width, height, remapMap, gammaLut);
-        }
-
-        return new SmushResult(width, height, paletteBytes, indices, quality);
+        // --- Palette emission (FPixel -> RGBA8) + remap ---
+        // Shared with the fixed-palette path (PaletteRemap.RemapToPalette) so there
+        // is one code path that, given a chosen palette, emits the palette bytes and
+        // assigns per-pixel indices (plain nearest-color or Floyd-Steinberg).
+        return PaletteRemap.BuildResult(
+            bestPalette, quality, rgba, width, height, opts, gammaLut);
     }
 
     /// <summary>
@@ -179,7 +142,7 @@ public static class Smush
         int height,
         SmushOptions? options = null)
     {
-        SmushResult result = Quantize(rgba, width, height, options);
+        var result = Quantize(rgba, width, height, options);
         return result.EncodePng();
     }
 
@@ -213,7 +176,7 @@ public static class Smush
             throw new ArgumentOutOfRangeException(nameof(height), height, "Height must be positive.");
         }
 
-        long required = (long)width * height * 4;
+        var required = (long)width * height * 4;
         if (rgba.Length < required)
         {
             throw new ArgumentException(
@@ -221,16 +184,16 @@ public static class Smush
                 nameof(rgba));
         }
 
-        WebpOptions opts = (options ?? new WebpOptions()).Validated();
+        var opts = (options ?? new WebpOptions()).Validated();
 
         if (opts.Lossless)
         {
-            byte[] vp8lStream = Vp8lEncoder.EncodeLiteral(rgba, width, height);
+            var vp8lStream = Vp8lEncoder.EncodeLiteral(rgba, width, height);
             return WebpContainerWriter.EncodeLossless(vp8lStream, width, height);
         }
 
-        byte[] vp8 = Vp8Encoder.Encode(rgba, width, height, opts.Quality);
-        byte[] alpha = AlphaEncoder.IsOpaque(rgba, width, height)
+        var vp8 = Vp8Encoder.Encode(rgba, width, height, opts.Quality);
+        var alpha = AlphaEncoder.IsOpaque(rgba, width, height)
             ? Array.Empty<byte>()
             : AlphaEncoder.EncodeFromRgba(rgba, width, height);
         return WebpContainerWriter.EncodeLossy(vp8, alpha, width, height);
