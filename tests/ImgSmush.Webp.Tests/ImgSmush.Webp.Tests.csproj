@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- This suite drives the WebP encoder through the bit-exact self-decode gate
+         (a test-only VP8/VP8L decoder) plus, where available, a managed ImageSharp
+         v2 (Apache-2.0) decode oracle. The native libwebp differential lives in a
+         separate, opt-in project so this one stays hermetic and runs on every OS. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!-- Apache-2.0 ImageSharp v2 is the hermetic, pure-managed WebP decode oracle.
+         v2 (not v3+) keeps the test dependencies under a permissive license, matching
+         the core library's zero-friction MIT stance. 2.1.13 is the latest patched v2.
+         This is a TEST-ONLY decoder of our own generated files - it is never shipped,
+         and the core ImgSmush library keeps zero dependencies. -->
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgSmush\ImgSmush.csproj" />
+  </ItemGroup>
+
+</Project>

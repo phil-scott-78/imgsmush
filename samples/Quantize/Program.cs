@@ -1,7 +1,7 @@
-using PngSmush;
+using ImgSmush;
 
 // Minimal end-to-end demo: synthesize an RGBA gradient, quantize it to a
-// 64-color palette with PngSmush, and write an indexed PNG. PngSmush works on
+// 64-color palette with ImgSmush, and write an indexed PNG. ImgSmush works on
 // raw, tightly-packed RGBA bytes (R,G,B,A per pixel, row-major); bring your own
 // decoder for real image files.
 

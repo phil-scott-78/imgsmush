@@ -378,8 +378,8 @@ building / palette-sizing logic (spec 03).
 ## 6. Contracts
 
 The following C# types and members are exposed by the code that implements this spec.
-All live in the `PngSmush` project, namespace `PngSmush`
-(or a sub-namespace, e.g. `PngSmush.Quantization`).
+All live in the `ImgSmush` project, namespace `ImgSmush`
+(or a sub-namespace, e.g. `ImgSmush.Quantization`).
 
 ### 6.1 `NearestMap`
 

@@ -15,3 +15,6 @@ BenchmarkDotNet.Artifacts/
 .idea/
 *.swp
 .DS_Store
+
+# Local design scratch (chats, prototypes, screenshots) - not published
+.design/

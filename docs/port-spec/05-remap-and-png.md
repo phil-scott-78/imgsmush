@@ -1,6 +1,6 @@
 # Spec 05 — Remap (Non-Dithered) and Pure-Managed Indexed-PNG Encoder
 
-**Document status:** design spec for implementers of `src/PngSmush`.  
+**Document status:** design spec for implementers of `src/ImgSmush`.  
 **Depends on:** Spec 01 (color types / FPixel), Spec 02 (median-cut), Spec 03 (k-means), Spec 04 (vantage-point / NearestMap).  
 **Does not depend on:** any GPL source; the native DLL is used only as a black-box test oracle.
 
@@ -22,7 +22,7 @@ Together these implement `SmushResult.EncodePng()` and the bottom half of `Smush
 The C# types and method signatures this area exposes are listed below so that other specs and callers can align. Full implementation details follow in subsequent sections.
 
 ```csharp
-namespace PngSmush;
+namespace ImgSmush;
 
 /// <summary>
 /// Options that control managed quantization. Mirrors QuantizationOptions shape.

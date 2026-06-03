@@ -365,7 +365,7 @@ tune `MSE_max` to minimise the mean absolute deviation across a calibration set.
 
 ## 5. Contracts — C# Types and Methods Exposed by This Area
 
-All types live in namespace `PngSmush.Internal` unless stated
+All types live in namespace `ImgSmush.Internal` unless stated
 otherwise.  They are `internal` — no public surface is added here beyond the
 already-specified `Smush` entry point.
 

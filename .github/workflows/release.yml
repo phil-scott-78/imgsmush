@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 
-# PngSmush is a pure-managed, MIT-licensed package with no native dependencies,
+# ImgSmush is a pure-managed, MIT-licensed package with no native dependencies,
 # so the release pipeline is a single pack-and-publish job.
 jobs:
   pack:
@@ -28,7 +28,7 @@ jobs:
       - name: Install .NET
         uses: actions/setup-dotnet@v5
         with:
-          # Both runtimes so PngSmush's net8.0 and net10.0 targets build.
+          # Both runtimes so ImgSmush's net8.0 and net10.0 targets build.
           dotnet-version: |
             8.0.x
             10.0.x
@@ -47,7 +47,7 @@ jobs:
 
       - name: Pack
         run: >
-          dotnet pack src/PngSmush/PngSmush.csproj
+          dotnet pack src/ImgSmush/ImgSmush.csproj
           -c Release
           -p:Version=${{ steps.ver.outputs.version }}
           -p:ContinuousIntegrationBuild=true

@@ -1,6 +1,6 @@
 # Spec 02 — Histogram Building
 
-**Series:** PngSmush clean-room port
+**Series:** ImgSmush clean-room port
 **Depends on:** `01-overview.md` (types: `FPixel`, `GammaLut`, `SmushOptions`)
 **Consumed by:** `03-median-cut.md`, `04-kmeans.md`
 
@@ -329,7 +329,7 @@ The following C# types and methods are introduced by this spec area. Other
 spec documents and implementers should align to these names and signatures.
 
 ```csharp
-namespace PngSmush;
+namespace ImgSmush;
 
 // Importance weighting interface (Phase 1: always pass null)
 public interface IImportanceMap

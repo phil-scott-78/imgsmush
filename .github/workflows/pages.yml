@@ -1,0 +1,86 @@
+name: Deploy WebDemo
+
+# Publish the Blazor WebAssembly demo (samples/ImgSmush.WebDemo) to GitHub Pages.
+# Triggers:
+#   - push to main that touches the demo or the engine it bundles
+#   - any v* tag (release) - paths/branches filters are NOT applied to tag pushes,
+#     so a release always redeploys the demo even if the tag commit didn't touch it
+#   - manual dispatch
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'samples/ImgSmush.WebDemo/**'
+      - 'src/ImgSmush/**'        # the demo bundles the engine; redeploy when it changes
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time. Don't cancel an in-progress publish, or the live
+# site could be left half-updated.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build webdemo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      # Release publish AOT-compiles IL to native WebAssembly (see the csproj),
+      # which needs the wasm-tools workload.
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+
+      - name: Publish WebDemo
+        run: >
+          dotnet publish samples/ImgSmush.WebDemo/ImgSmush.WebDemo.csproj
+          -c Release
+          -o artifacts/webdemo
+
+      # GitHub Pages serves a project site from /<repo>/, so the SPA's <base href>
+      # must be rewritten from "/" or every relative asset 404s.
+      - name: Rewrite base href for project Pages
+        run: |
+          sed -i 's|<base href="/"|<base href="/${{ github.event.repository.name }}/"|' \
+            artifacts/webdemo/wwwroot/index.html
+
+      # Jekyll (the Pages default) skips paths beginning with "_", which would
+      # drop Blazor's _framework directory. .nojekyll turns Jekyll off.
+      - name: Disable Jekyll
+        run: touch artifacts/webdemo/wwwroot/.nojekyll
+
+      # SPA deep-link fallback: Pages serves 404.html for unknown routes; serving
+      # the app shell there lets Blazor's client-side router take over. Copied
+      # after the base-href rewrite so it inherits the corrected href.
+      - name: Add SPA 404 fallback
+        run: cp artifacts/webdemo/wwwroot/index.html artifacts/webdemo/wwwroot/404.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: artifacts/webdemo/wwwroot
+
+  deploy:
+    name: deploy to Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

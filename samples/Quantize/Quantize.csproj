@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\PngSmush\PngSmush.csproj" />
+    <ProjectReference Include="..\..\src\ImgSmush\ImgSmush.csproj" />
   </ItemGroup>
 
 </Project>

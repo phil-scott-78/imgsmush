@@ -1,6 +1,6 @@
 # Spec 03 — Variance-Weighted Median Cut
 
-**Module:** `PngSmush` — palette generation (phase 1 of 3)
+**Module:** `ImgSmush` — palette generation (phase 1 of 3)
 **Depends on:** Spec 01 (FPixel / premultiplied color representation), Spec 02 (histogram building / HistItem)
 **Feeds into:** Spec 04 (k-means / Voronoi refinement)
 
@@ -415,12 +415,12 @@ produce a palette that is close enough that k-means converges in few iterations
 ## 10. Contracts — Public and Internal C# Surface
 
 The following types and members are **promised** by this module to callers in
-other parts of `PngSmush`. Implementers must match these
+other parts of `ImgSmush`. Implementers must match these
 signatures exactly so that Spec 04 and the public API layer can compile against
 them without modification.
 
 ```csharp
-namespace PngSmush.Internal;
+namespace ImgSmush.Internal;
 
 /// <summary>
 /// One bucket in the median-cut tree. Slice [Start, Start+Length) of a shared

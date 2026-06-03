@@ -1,8 +1,10 @@
 name: CI
 
+# Build every commit on every branch; pull_request runs are the merge gate
+# (mark these jobs as required checks in branch protection to enforce it).
 on:
   push:
-    branches: [ main ]
+    branches: [ '**' ]
   pull_request:
   workflow_dispatch:
 
@@ -14,8 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # PngSmush is a pure-managed, MIT package with no native dependencies. Build it
-  # and run its pure-managed test suite (tests/PngSmush.Tests) on every OS so the
+  # ImgSmush is a pure-managed, MIT package with no native dependencies. Build it
+  # and run its pure-managed test suite (tests/ImgSmush.Tests) on every OS so the
   # clean-room engine is validated cross-platform.
   managed:
     name: managed (${{ matrix.os }})
@@ -34,8 +36,57 @@ jobs:
             8.0.x
             10.0.x
 
-      - name: Build PngSmush
-        run: dotnet build src/PngSmush/PngSmush.csproj -c Release
+      - name: Build ImgSmush
+        run: dotnet build src/ImgSmush/ImgSmush.csproj -c Release
 
       - name: Test (pure managed, no oracle)
-        run: dotnet test tests/PngSmush.Tests/PngSmush.Tests.csproj -c Release
+        run: dotnet test tests/ImgSmush.Tests/ImgSmush.Tests.csproj -c Release
+
+  # The WebP suite verifies the PNG/WebP encoders against ImageSharp v2 (Apache-2.0)
+  # as a pure-managed, hermetic decode oracle - no native binaries, so it runs on
+  # every OS too. The core library itself stays zero-dependency; ImageSharp is a
+  # test-only reference decoder.
+  webp:
+    name: webp (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Test WebP (managed, ImageSharp oracle)
+        run: dotnet test tests/ImgSmush.Webp.Tests/ImgSmush.Webp.Tests.csproj -c Release --filter "Category!=NativeOracle"
+
+  # Opt-in gold differential against the libwebp reference encoder (cwebp). Runs only
+  # on manual dispatch or a PR labelled "native-oracle" - it installs a native binary,
+  # so it is kept out of the default hermetic matrix.
+  webp-native-oracle:
+    name: webp-native-oracle (ubuntu)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'native-oracle')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Install libwebp (cwebp/dwebp)
+        run: sudo apt-get update && sudo apt-get install -y webp && cwebp -version
+
+      - name: Native differential (cwebp baseline)
+        env:
+          IMGSMUSH_REQUIRE_CWEBP: "1"
+        run: dotnet test tests/ImgSmush.Webp.Tests/ImgSmush.Webp.Tests.csproj -c Release --filter "Category=NativeOracle"

@@ -1,0 +1,558 @@
+@page "/"
+@using System.Globalization
+@using System.IO.Compression
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<PageTitle>ImgSmush — crush images in your browser</PageTitle>
+
+<div class="app">
+    <header class="hero">
+        <h1 class="wordmark">Img<span>Smush</span></h1>
+        <p class="tagline">
+            Crush images right in your browser — to a tight indexed <strong>PNG</strong> or modern
+            <strong>WebP</strong>. The quantizer is pure C# (the ImgSmush library) running on WebAssembly.
+        </p>
+        <div class="privacy mono"><span class="pv-dot"></span> nothing is uploaded — pixels never leave this tab</div>
+    </header>
+
+    <div class="controls">
+        <div class="ctl-row ctl-format">
+            <div class="ctl-head mono">OUTPUT FORMAT</div>
+            <div class="seg" role="tablist">
+                @foreach (var f in Formats)
+                {
+                    var on = format == f.Id;
+                    <button type="button" role="tab" aria-selected="@(on ? "true" : "false")"
+                            class="seg-btn @(on ? "on" : "")" @onclick="() => SetFormat(f.Id)">
+                        <span class="seg-sup mono">@f.Sup</span>
+                        <span class="seg-main">@f.Main</span>
+                    </button>
+                }
+            </div>
+            <p class="fmt-desc">@CurrentFormat.Desc</p>
+        </div>
+
+        <div class="ctl-row ctl-tune">
+            <div class="ctl-head mono">TUNING</div>
+            @if (format == "png")
+            {
+                <div class="opt-block">
+                    <div class="opt-top">
+                        <span class="opt-label mono">MAX COLORS</span>
+                        <span class="opt-val mono">@maxColors</span>
+                    </div>
+                    <input type="range" class="rng" min="2" max="256" step="1"
+                           style="--fill:@(SliderFill(maxColors, 2, 256))%"
+                           @bind="maxColors" @bind:event="oninput" @bind:after="ScheduleReprocess" />
+                </div>
+                <div class="adv">
+                    <button type="button" class="adv-toggle mono" aria-expanded="@(advOpen ? "true" : "false")"
+                            @onclick="() => advOpen = !advOpen">
+                        <span class="adv-caret @(advOpen ? "open" : "")">▸</span> ADVANCED
+                    </button>
+                    @if (advOpen)
+                    {
+                        <div class="adv-body">
+                            <label class="switch-row">
+                                <button type="button" class="switch @(dither ? "on" : "")" role="switch"
+                                        aria-checked="@(dither ? "true" : "false")" @onclick="ToggleDither">
+                                    <span class="knob"></span>
+                                </button>
+                                <div>
+                                    <div class="sw-title">Floyd–Steinberg dithering</div>
+                                    <div class="sw-sub mono">scatters pixels to fake more shades from a small palette</div>
+                                </div>
+                            </label>
+                        </div>
+                    }
+                </div>
+            }
+            else if (format == "webp-lossy")
+            {
+                <div class="opt-block">
+                    <div class="opt-top">
+                        <span class="opt-label mono">QUALITY</span>
+                        <span class="opt-val mono">@quality</span>
+                    </div>
+                    <input type="range" class="rng" min="1" max="100" step="1"
+                           style="--fill:@(SliderFill(quality, 1, 100))%"
+                           @bind="quality" @bind:event="oninput" @bind:after="ScheduleReprocess" />
+                </div>
+            }
+            else
+            {
+                <div class="lossless-note">
+                    <span class="ll-check">✓</span>
+                    <div>
+                        <div class="ll-title">Nothing to tune</div>
+                        <div class="ll-sub mono">every pixel preserved exactly</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="drop @(HasFiles ? "drop-compact" : "")" @ref="dropzone">
+        <InputFile class="drop-input" multiple OnChange="OnFiles" accept="image/*" />
+        <div class="drop-ic">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 8V5a2 2 0 0 1 2-2h3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                <path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+            </svg>
+        </div>
+        <div class="drop-title">Drop images here, or <span>click to browse</span></div>
+        <div class="drop-sub mono">PNG · JPEG · WebP   ·   one or many   ·   crushed locally, pixels never leave this tab</div>
+    </div>
+
+    @if (!HasFiles)
+    {
+        <div class="how">
+            <span><b>01</b> drop your images</span>
+            <span><b>02</b> smushed locally in WASM</span>
+            <span><b>03</b> download the smaller files</span>
+        </div>
+    }
+    else
+    {
+        <div class="summary">
+            <div class="sum-stats">
+                <div class="sum-stat">
+                    <div class="sum-big mono">@FormatBytes(Math.Max(0, TotalSaved))</div>
+                    <div class="sum-lbl mono">total saved</div>
+                </div>
+                <div class="sum-sep"></div>
+                <div class="sum-stat">
+                    <div class="sum-big mono">@OverallPct%</div>
+                    <div class="sum-lbl mono">smaller</div>
+                </div>
+                <div class="sum-sep"></div>
+                <div class="sum-stat">
+                    <div class="sum-big mono neutral">@DoneCount<span class="sum-of">/@jobs.Count</span></div>
+                    <div class="sum-lbl mono">files done</div>
+                </div>
+            </div>
+            <div class="sum-actions">
+                <button class="btn-ghost" @onclick="Clear" disabled="@working">Clear</button>
+                <button class="btn-solid" @onclick="DownloadAll" disabled="@(working || DoneCount == 0)">
+                    @(working ? "Smushing…" : "Download all · .zip")
+                </button>
+            </div>
+            @if (working)
+            {
+                <div class="progress"><i style="width:@(ProgressWidth)%"></i></div>
+            }
+        </div>
+
+        <div class="grid">
+            @foreach (var job in jobs)
+            {
+                <article class="card">
+                    @if (job.Status == JobStatus.Done)
+                    {
+                        <div class="card-img">
+                            <img class="ci-after" src="@job.CompressedUrl" alt="@job.Name smushed" loading="lazy" />
+                            <img class="ci-before" src="@job.OriginalUrl" alt="@job.Name original" loading="lazy" />
+                            <div class="ci-tag mono">hover: original</div>
+                            <button class="ci-zoom" title="Compare &amp; zoom" @onclick="() => OpenCompare(job)">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                    <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3M11 8v6M8 11h6" />
+                                </svg>
+                            </button>
+                        </div>
+                        @if (job.PaletteHex is { Length: > 0 })
+                        {
+                            <div class="strip">
+                                @foreach (var c in job.PaletteHex)
+                                {
+                                    <span style="background:@c"></span>
+                                }
+                            </div>
+                        }
+                        <div class="card-body">
+                            <div class="card-name" title="@job.Name">@job.Name</div>
+                            <div class="card-meta mono">@CardMeta(job)</div>
+                            <div class="card-size">
+                                <span class="sz-old mono">@FormatBytes(job.OriginalBytes)</span>
+                                <span class="sz-arrow">→</span>
+                                <span class="sz-new mono">@FormatBytes(job.CompressedBytes)</span>
+                                <span class="sz-pct mono @(job.Grew ? "grew" : "")">@(job.Grew ? "+" : "−")@(Math.Abs(job.SavedPct))%</span>
+                            </div>
+                        </div>
+                        <div class="card-actions">
+                            <button class="ca-btn" @onclick="() => OpenCompare(job)">Compare</button>
+                            <button class="ca-btn" @onclick="() => Download(job)">Download</button>
+                            <button class="ca-x" title="Remove" @onclick="() => Remove(job)">✕</button>
+                        </div>
+                    }
+                    else if (job.Status == JobStatus.Error)
+                    {
+                        <div class="card-img error">⚠ @job.Error</div>
+                        <div class="card-body">
+                            <div class="card-name" title="@job.Name">@job.Name</div>
+                            <div class="card-meta mono">could not be processed</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="card-img loading"><div class="spinner"></div></div>
+                        <div class="card-body">
+                            <div class="card-name" title="@job.Name">@job.Name</div>
+                            <div class="card-meta mono">smushing…</div>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    }
+
+    <p class="footnote">
+        Quantization, dithering and PNG/WebP encoding all run client-side via the MIT-licensed
+        <span class="mono">ImgSmush</span> engine compiled to WebAssembly — no server, no upload.
+        It runs multithreaded across your CPU cores; very large or photographic images still take a
+        moment to crunch.
+        <a href="https://github.com/phil-scott-78/PngSmush" target="_blank" rel="noopener">ImgSmush on GitHub →</a>
+    </p>
+</div>
+
+@code {
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private string format = "png";
+    private int maxColors = 256;
+    private int quality = 80;
+    private bool dither;
+    private bool advOpen;
+    private bool working;
+    private ElementReference dropzone;
+
+    private readonly List<ImageJob> jobs = new();
+    private int runId;
+    private CancellationTokenSource? reprocessCts;
+
+    private sealed record FormatInfo(string Id, string Sup, string Main, string Desc);
+
+    private static readonly FormatInfo[] Formats =
+    {
+        new("png", "PNG", "Indexed", "Crushed to a tight color palette. Best for flat art, logos, transparency."),
+        new("webp-lossy", "WebP", "Lossy", "Smallest files. Best for photos & rich gradients where tiny artifacts are fine."),
+        new("webp-lossless", "WebP", "Lossless", "Pixel-perfect, no quality loss — and usually smaller than PNG."),
+    };
+
+    private FormatInfo CurrentFormat => Formats.First(f => f.Id == format);
+
+    private bool HasFiles => jobs.Count > 0;
+    private int DoneCount => jobs.Count(j => j.Status == JobStatus.Done);
+    private int FinishedCount => jobs.Count(j => j.Status is JobStatus.Done or JobStatus.Error);
+    private double ProgressPct => jobs.Count == 0 ? 0 : FinishedCount * 100.0 / jobs.Count;
+    private string ProgressWidth => ProgressPct.ToString("0", Inv);
+
+    private long TotalOriginal => jobs.Where(j => j.Status == JobStatus.Done).Sum(j => j.OriginalBytes);
+    private long TotalCompressed => jobs.Where(j => j.Status == JobStatus.Done).Sum(j => j.CompressedBytes);
+    private long TotalSaved => TotalOriginal - TotalCompressed;
+    private int OverallPct => TotalOriginal == 0 ? 0 : (int)Math.Round((1 - (double)TotalCompressed / TotalOriginal) * 100);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await JS.InvokeVoidAsync("imgsmush.wireDropzone", dropzone, "over");
+    }
+
+    private void SetFormat(string id)
+    {
+        if (format == id) return;
+        format = id;
+        ScheduleReprocess();
+    }
+
+    private void ToggleDither()
+    {
+        dither = !dither;
+        ScheduleReprocess();
+    }
+
+    // Re-crush everything when an option changes, but only after the user pauses
+    // (slider drags would otherwise fire a quantize per tick).
+    private void ScheduleReprocess()
+    {
+        if (jobs.Count == 0) return;
+        reprocessCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        reprocessCts = cts;
+        _ = DebouncedReprocess(cts.Token);
+    }
+
+    private async Task DebouncedReprocess(CancellationToken token)
+    {
+        try { await Task.Delay(220, token); }
+        catch (TaskCanceledException) { return; }
+        if (token.IsCancellationRequested) return;
+        await Run(jobs.ToList());
+    }
+
+    private async Task OnFiles(InputFileChangeEventArgs e)
+    {
+        var fresh = new List<ImageJob>();
+        foreach (var file in e.GetMultipleFiles(64))
+        {
+            byte[] data;
+            try { data = await ReadBytes(file); }
+            catch { continue; }
+
+            var job = new ImageJob
+            {
+                Name = file.Name,
+                ContentType = string.IsNullOrEmpty(file.ContentType) ? "image/png" : file.ContentType,
+                OriginalData = data,
+                OriginalBytes = data.Length,
+                Status = JobStatus.Queued,
+            };
+            job.OriginalUrl = await JS.InvokeAsync<string>("imgsmush.objectUrl", data, job.ContentType);
+            jobs.Add(job);
+            fresh.Add(job);
+        }
+        if (fresh.Count > 0) await Run(fresh);
+    }
+
+    // Process a set of jobs sequentially with the current options. A run-id lets a
+    // newer run (option change or a fresh drop) cancel an in-flight one cleanly.
+    private async Task Run(List<ImageJob> targets)
+    {
+        var myRun = ++runId;
+        working = true;
+        StateHasChanged();
+
+        string fmt = format;
+        int mc = maxColors;
+        int q = quality;
+        bool d = dither;
+
+        try
+        {
+            foreach (var job in targets)
+            {
+                if (myRun != runId) return;
+                job.Status = JobStatus.Working;
+                StateHasChanged();
+                await Task.Yield();
+
+                try
+                {
+                    await ProcessOne(job, fmt, mc, q, d);
+                }
+                catch (Exception ex)
+                {
+                    job.Status = JobStatus.Error;
+                    job.Error = ex.Message;
+                }
+
+                if (myRun != runId) return;
+                StateHasChanged();
+            }
+        }
+        finally
+        {
+            if (myRun == runId)
+            {
+                working = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task ProcessOne(ImageJob job, string fmt, int maxColors, int quality, bool dither)
+    {
+        // The browser decodes (it speaks every format natively); the heavy lifting —
+        // quantize + encode — is pure C# in WASM.
+        byte[] decoded = await JS.InvokeAsync<byte[]>("imgsmush.decode", job.OriginalData!);
+        int w = BitConverter.ToInt32(decoded, 0);
+        int h = BitConverter.ToInt32(decoded, 4);
+        if (w <= 0 || h <= 0 || decoded.LongLength < 8L + (long)w * h * 4)
+            throw new InvalidOperationException("Decoded image had no pixels.");
+        job.Width = w;
+        job.Height = h;
+
+        // Hand the CPU-heavy quantize + encode to a background thread. With
+        // WasmEnableThreads this is a real worker, so the UI keeps animating and
+        // ImgSmush's internal Parallel.For fans out across cores. (Capture plain
+        // locals — never a Span — across the lambda boundary.)
+        float ditherLevel = dither ? 1f : 0f;
+        var outcome = await Task.Run(() =>
+        {
+            var pixels = decoded.AsSpan(8, w * h * 4);
+            if (fmt == "webp-lossy")
+            {
+                // Lossy WebP encodes the original pixels directly (no palette step).
+                byte[] data = Smush.ToWebp(pixels, w, h, new WebpOptions { Quality = quality });
+                return (Data: data, Palette: Array.Empty<byte>(), Colors: 0, Quality: quality);
+            }
+
+            var r = Smush.Quantize(pixels, w, h,
+                new SmushOptions { MaxColors = maxColors, DitheringLevel = ditherLevel });
+            byte[] outData = fmt == "webp-lossless" ? r.EncodeWebpLossless() : r.EncodePng();
+            return (Data: outData, Palette: r.Palette, Colors: r.ColorCount, Quality: r.Quality);
+        });
+
+        string mime = fmt == "png" ? "image/png" : "image/webp";
+        if (job.CompressedUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.CompressedUrl);
+
+        job.OutputFormat = fmt;
+        job.CompressedBytes = outcome.Data.Length;
+        job.CompressedData = outcome.Data;
+        job.Colors = outcome.Colors;
+        job.Quality = outcome.Quality;
+        job.PaletteHex = outcome.Colors > 0 ? BuildPaletteHex(outcome.Palette, outcome.Colors) : null;
+        job.CompressedUrl = await JS.InvokeAsync<string>("imgsmush.objectUrl", outcome.Data, mime);
+        job.Status = JobStatus.Done;
+    }
+
+    private async Task OpenCompare(ImageJob job)
+    {
+        if (job.CompressedUrl is null || job.OriginalUrl is null) return;
+        await JS.InvokeVoidAsync("imgsmush.openCompare", new
+        {
+            name = job.Name,
+            dims = $"{job.Width}×{job.Height}",
+            inText = FormatBytes(job.OriginalBytes),
+            outText = FormatBytes(job.CompressedBytes),
+            accent = "#bef264",
+            beforeURL = job.OriginalUrl,
+            afterURL = job.CompressedUrl,
+        });
+    }
+
+    private async Task Download(ImageJob job)
+    {
+        if (job.CompressedData is null) return;
+        var mime = job.OutputFormat == "png" ? "image/png" : "image/webp";
+        await JS.InvokeVoidAsync("imgsmush.download", OutName(job.Name, job.OutputFormat), job.CompressedData, mime);
+    }
+
+    private async Task DownloadAll()
+    {
+        var done = jobs.Where(j => j.Status == JobStatus.Done && j.CompressedData is not null).ToList();
+        if (done.Count == 0) return;
+
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var job in done)
+            {
+                var name = UniqueName(OutName(job.Name, job.OutputFormat), used);
+                // Bytes are already compressed; don't pay to re-compress them.
+                var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
+                await using var es = entry.Open();
+                es.Write(job.CompressedData!, 0, job.CompressedData!.Length);
+            }
+        }
+        await JS.InvokeVoidAsync("imgsmush.download", "imgsmush.zip", ms.ToArray(), "application/zip");
+    }
+
+    private async Task Remove(ImageJob job)
+    {
+        if (job.OriginalUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.OriginalUrl);
+        if (job.CompressedUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.CompressedUrl);
+        jobs.Remove(job);
+    }
+
+    private async Task Clear()
+    {
+        reprocessCts?.Cancel();
+        runId++; // orphan any in-flight run
+        foreach (var job in jobs)
+        {
+            if (job.OriginalUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.OriginalUrl);
+            if (job.CompressedUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.CompressedUrl);
+        }
+        jobs.Clear();
+        working = false;
+    }
+
+    private static async Task<byte[]> ReadBytes(IBrowserFile file)
+    {
+        await using var stream = file.OpenReadStream(96L * 1024 * 1024); // 96 MB ceiling
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private string CardMeta(ImageJob job) => job.OutputFormat switch
+    {
+        "webp-lossy" => $"{job.Width}×{job.Height}  ·  WebP q{job.Quality}",
+        "webp-lossless" => $"{job.Width}×{job.Height}  ·  WebP lossless",
+        _ => $"{job.Width}×{job.Height}  ·  {job.Colors} colors",
+    };
+
+    private static string SliderFill(int value, int min, int max)
+        => ((value - min) * 100.0 / (max - min)).ToString("0.##", Inv);
+
+    private static string OutName(string name, string format)
+    {
+        var stem = Path.GetFileNameWithoutExtension(name);
+        if (string.IsNullOrWhiteSpace(stem)) stem = "image";
+        var ext = format == "png" ? "png" : "webp";
+        return stem + "-smushed." + ext;
+    }
+
+    private static string UniqueName(string name, HashSet<string> used)
+    {
+        if (used.Add(name)) return name;
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name); // includes the leading dot
+        for (var n = 2; ; n++)
+        {
+            var candidate = $"{stem} ({n}){ext}";
+            if (used.Add(candidate)) return candidate;
+        }
+    }
+
+    // The distilled palette as a strip of hard color stops (sampled to <= 64 so
+    // a 256-color palette still reads as a clean band).
+    private static string[] BuildPaletteHex(byte[] palette, int count)
+    {
+        int n = Math.Min(count, 64);
+        if (n <= 0) return Array.Empty<string>();
+        var hex = new string[n];
+        for (int i = 0; i < n; i++)
+        {
+            int src = count <= 64 ? i : (int)((long)i * count / n);
+            int o = src * 4;
+            hex[i] = $"#{palette[o]:x2}{palette[o + 1]:x2}{palette[o + 2]:x2}";
+        }
+        return hex;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] units = { "B", "KB", "MB", "GB" };
+        double v = bytes;
+        var u = 0;
+        while (v >= 1024 && u < units.Length - 1) { v /= 1024; u++; }
+        var fmt = (u == 0 || v >= 100) ? "0" : "0.0";
+        return v.ToString(fmt, Inv) + " " + units[u];
+    }
+
+    private enum JobStatus { Queued, Working, Done, Error }
+
+    private sealed class ImageJob
+    {
+        public string Name = "";
+        public string ContentType = "image/png";
+        public string OutputFormat = "png";
+        public byte[]? OriginalData;
+        public JobStatus Status;
+        public string? Error;
+
+        public int Width, Height, Colors, Quality;
+        public long OriginalBytes, CompressedBytes;
+        public byte[]? CompressedData;
+        public string? OriginalUrl, CompressedUrl;
+        public string[]? PaletteHex;
+
+        public int SavedPct =>
+            OriginalBytes > 0 ? (int)Math.Round((1 - (double)CompressedBytes / OriginalBytes) * 100) : 0;
+        public bool Grew => SavedPct < 0;
+    }
+}
