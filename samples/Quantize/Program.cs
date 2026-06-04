@@ -2,8 +2,8 @@ using ImgSmush;
 
 // Minimal end-to-end demo: synthesize an RGBA gradient, quantize it to a
 // 64-color palette with ImgSmush, and write an indexed PNG. ImgSmush works on
-// raw, tightly-packed RGBA bytes (R,G,B,A per pixel, row-major); bring your own
-// decoder for real image files.
+// raw, tightly-packed RGBA bytes (R,G,B,A per pixel, row-major); for PNG input
+// it also ships a small decoder (Smush.DecodePng) -- demonstrated below.
 
 const int width = 256;
 const int height = 256;
@@ -36,6 +36,15 @@ Console.WriteLine($"Wrote indexed PNG: {outputPath}");
 // Shortcut when you only want the encoded PNG bytes:
 var png = Smush.ToPng(rgba, width, height, options);
 Console.WriteLine($"Encoded PNG bytes: {png.Length}");
+
+// Read a PNG back into tightly-packed RGBA with the built-in decoder, then feed
+// it straight into the quantizer -- the inverse of ToPng. Handles every non-
+// interlaced color type / bit depth.
+var pngBytes = File.ReadAllBytes(outputPath);
+var pixels = Smush.DecodePng(pngBytes, out var w, out var h);
+Console.WriteLine($"Decoded PNG:       {w}x{h}, {pixels.Length} RGBA bytes");
+var reQuantized = Smush.Quantize(pixels, w, h, options);
+Console.WriteLine($"Re-quantized:      {reQuantized.ColorCount} colors, quality {reQuantized.Quality}");
 
 // Responsive set: resize + convert + smush the one original into several sizes for a
 // <picture> element. Downscaling happens in linear light from the full-res original;

@@ -66,7 +66,9 @@ The library ships **no GPL code and no native dependency**.
 ### Public surface — the `Smush` static partial class
 
 `Smush` is one `public static partial class` split across `Smush.cs` (Quantize, ToPng,
-ToWebp), `Smush.Resize.cs`, and `Smush.Responsive.cs`. Everything else under
+ToWebp), `Smush.Resize.cs`, `Smush.Responsive.cs`, and `Smush.Decode.cs` (DecodePng — the
+only **input** entry point; reads a non-interlaced PNG into RGBA8 via the internal
+`PngDecoder`, the inverse of `PngEncoder`). Everything else under
 `src/ImgSmush/Internal/**` is `internal`. Public option records
 (`SmushOptions`, `WebpOptions`, `ResponsiveOptions`) each expose `.Validated()`, which
 returns a copy with every field clamped to its valid range; the entry points call it
