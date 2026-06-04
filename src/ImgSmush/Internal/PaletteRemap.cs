@@ -46,9 +46,8 @@ internal static class PaletteRemap
         byte[] indices;
         if (opts.DitheringLevel > 0f)
         {
-            var contrast = new ContrastMap(rgba, width, height, gammaLut);
             indices = RemapDither.Remap(
-                rgba, width, height, remapMap, palette, contrast, opts.DitheringLevel, gammaLut);
+                rgba, width, height, remapMap, palette, opts.DitheringLevel, gammaLut);
         }
         else
         {
