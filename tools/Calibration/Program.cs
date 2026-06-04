@@ -1,27 +1,92 @@
 using System.Diagnostics;
 using ImgSmush;
 using ImgSmush.Internal;
+using ImgSmush.Internal.Webp;
 
-// Dev-only allocation/timing profiler for the PNG (quantize + encode) path. Replicates
-// Smush.Quantize stage-by-stage (via InternalsVisibleTo("Calibration")) and reports the
-// managed allocation + wall time each stage costs, to pinpoint the heavy allocators.
+// Dev-only allocation/timing profiler. Two halves, both driving the internals via
+// InternalsVisibleTo("Calibration"):
+//   * ENCODE  — replicates Smush.Quantize/ToPng stage-by-stage (the original tool).
+//   * DECODE  — profiles Smush.DecodeWebp / DecodePng ("loading"): per-format throughput
+//     and allocation, plus a VP8-lossy phase breakdown via Vp8DecodeProfiler.
+//
+// Modes (first arg):
+//   encode | breakdown   PNG quantize/encode stage breakdown (default)
+//   decode              decode profile: per-format time/alloc/throughput + VP8 phases
+//   loop [n]            tight ToPng loop for an external sampling profiler (e.g. ultra)
+//   decode-loop [fmt n] tight DecodeWebp/DecodePng loop for an external profiler
 
 const int W = 768;
 const int H = 512;   // a Kodak-photo-sized image
 
-var mode = args.Length > 0 ? args[0].ToLowerInvariant() : "breakdown";
-var rgba = MakePhoto(W, H);
-var opts = new SmushOptions { MaxColors = 256 }.Validated();   // matches the benchmark
+var mode = args.Length > 0 ? args[0].ToLowerInvariant() : "encode";
 
-if (mode == "loop")
+switch (mode)
 {
-    var iters = args.Length > 1 && int.TryParse(args[1], out var n) ? n : 300;
-    Smush.ToPng(rgba, W, H, opts);   // warm up (JIT)
-    Console.WriteLine($"Looping Smush.ToPng x{iters} on {W}x{H} (for external profiling, e.g. ultra)...");
+    case "nearest":
+        RunNearestBench(W, H);
+        return;
+    case "decode":
+        RunDecodeProfile(W, H);
+        return;
+    case "decode-loop":
+        RunDecodeLoop(W, H, args);
+        return;
+    case "loop":
+        RunEncodeLoop(W, H, args.Length > 1 && int.TryParse(args[1], out var n) ? n : 300);
+        return;
+    default:
+        RunBreakdown(MakePhoto(W, H), new SmushOptions { MaxColors = 256 }.Validated(), W, H);
+        return;
+}
+
+// Isolated nearest-color search throughput, independent of the other quantize stages — so a
+// SIMD-vs-VP-tree A/B is not confounded by machine load on the other stages.
+static void RunNearestBench(int width, int height)
+{
+    var rgba = MakePhoto(width, height, noiseAmp: 12);
+    var opts = new SmushOptions { MaxColors = 256 }.Validated();
+    var lut = GammaLut.Build(opts.Gamma);
+    var hist = Histogram.Build(rgba, width, height, opts, lut);
+    var boxes = MedianCut.Cut(hist, opts.MaxColors);
+    var palette = new FPixel[boxes.Count];
+    for (var i = 0; i < boxes.Count; i++)
+    {
+        palette[i] = boxes[i].Centroid;
+    }
+
+    var map = new NearestMap(palette);
+    long sink = 0;
+    for (var i = 0; i < hist.Length; i++)
+    {
+        sink += map.Search(hist[i].Color).Index; // warm up
+    }
+
+    const int reps = 40;
+    var sw = Stopwatch.StartNew();
+    for (var r = 0; r < reps; r++)
+    {
+        for (var i = 0; i < hist.Length; i++)
+        {
+            sink += map.Search(hist[i].Color).Index;
+        }
+    }
+
+    sw.Stop();
+    var searches = (long)reps * hist.Length;
+    Console.WriteLine($"nearest-search bench: palette={palette.Length} queries={hist.Length:N0} searches={searches:N0}");
+    Console.WriteLine($"  {sw.Elapsed.TotalMilliseconds:F1} ms total | {searches / sw.Elapsed.TotalSeconds / 1e6:F1} M searches/s | {sw.Elapsed.TotalMilliseconds * 1e6 / searches:F2} ns/search  (sink {sink})");
+}
+
+static void RunEncodeLoop(int width, int height, int iters)
+{
+    var rgba = MakePhoto(width, height);
+    var opts = new SmushOptions { MaxColors = 256 }.Validated();
+    Smush.ToPng(rgba, width, height, opts);   // warm up (JIT)
+    Console.WriteLine($"Looping Smush.ToPng x{iters} on {width}x{height} (for external profiling, e.g. ultra)...");
     long sink = 0;
     for (var i = 0; i < iters; i++)
     {
-        sink += Smush.ToPng(rgba, W, H, opts).Length;
+        sink += Smush.ToPng(rgba, width, height, opts).Length;
         if (i % 50 == 0)
         {
             Console.WriteLine($"  {i}/{iters}");
@@ -29,11 +94,147 @@ if (mode == "loop")
     }
 
     Console.WriteLine($"done ({sink} bytes total).");
-    return;
 }
 
-RunBreakdown(rgba, opts, W, H);
-return;
+// ----------------------------------------------------------------------------------------
+// DECODE ("loading") profiling
+// ----------------------------------------------------------------------------------------
+
+static void RunDecodeProfile(int width, int height)
+{
+    var inputs = BuildDecodeInputs(width, height);
+    var mp = width * height / 1_000_000.0;
+    const int reps = 60;
+
+    Console.WriteLine($"Decode (\"loading\") profile — {width}x{height} ({mp:F2} MP), avg of {reps} reps\n");
+    Console.WriteLine($"{"Format",-22} {"file KB",9} {"decode ms",10} {"MP/s",8} {"alloc KB",10} {"alloc/MP KB",12}");
+    Console.WriteLine(new string('-', 76));
+
+    foreach (var (label, bytes, decode) in inputs)
+    {
+        decode(); // warm up (JIT + caches)
+
+        var a0 = GC.GetTotalAllocatedBytes(true);
+        var sw = Stopwatch.StartNew();
+        for (var i = 0; i < reps; i++)
+        {
+            decode();
+        }
+
+        sw.Stop();
+        var alloc = (GC.GetTotalAllocatedBytes(true) - a0) / (double)reps;
+        var ms = sw.Elapsed.TotalMilliseconds / reps;
+        var mps = mp / (ms / 1000.0);
+        Console.WriteLine($"{label,-22} {bytes.Length / 1024.0,9:N1} {ms,10:F3} {mps,8:F1} {alloc / 1024.0,10:N0} {alloc / 1024.0 / mp,12:N0}");
+    }
+
+    Console.WriteLine(new string('-', 76));
+
+    // --- VP8 lossy phase breakdown (the heaviest, most complex decode path) ---
+    var vp8 = inputs.First(x => x.Label == "VP8 lossy").Bytes;
+    const int phaseReps = 60;
+    Vp8DecodeProfiler.Reset();
+    Vp8DecodeProfiler.Enabled = true;
+    for (var i = 0; i < phaseReps; i++)
+    {
+        Smush.DecodeWebp(vp8, out _, out _);
+    }
+
+    Vp8DecodeProfiler.Enabled = false;
+
+    var phaseOrder = new List<string>();
+    var phaseBytes = new Dictionary<string, long>();
+    var phaseMs = new Dictionary<string, double>();
+    foreach (var (name, b, m) in Vp8DecodeProfiler.Records)
+    {
+        if (!phaseBytes.ContainsKey(name))
+        {
+            phaseOrder.Add(name);
+            phaseBytes[name] = 0;
+            phaseMs[name] = 0;
+        }
+
+        phaseBytes[name] += b;
+        phaseMs[name] += m;
+    }
+
+    var totalMs = phaseMs.Values.Sum();
+    var totalBytes = phaseBytes.Values.Sum();
+    Console.WriteLine($"\nVP8 lossy decode — phase breakdown ({phaseReps} reps):\n");
+    Console.WriteLine($"{"Phase",-22} {"time ms",9} {"% time",8} {"alloc KB",10} {"% alloc",9}");
+    Console.WriteLine(new string('-', 62));
+    foreach (var name in phaseOrder.OrderByDescending(k => phaseMs[k]))
+    {
+        var ms = phaseMs[name] / phaseReps;
+        var pctT = totalMs > 0 ? 100.0 * phaseMs[name] / totalMs : 0;
+        var kb = phaseBytes[name] / 1024.0 / phaseReps;
+        var pctA = totalBytes > 0 ? 100.0 * phaseBytes[name] / totalBytes : 0;
+        Console.WriteLine($"{name,-22} {ms,9:F3} {pctT,7:F1}% {kb,10:N0} {pctA,8:F1}%");
+    }
+
+    Console.WriteLine(new string('-', 62));
+    Console.WriteLine($"{"SUM",-22} {totalMs / phaseReps,9:F3} {"100.0%",8} {totalBytes / 1024.0 / phaseReps,10:N0} {"100.0%",9}");
+}
+
+static void RunDecodeLoop(int width, int height, string[] args)
+{
+    var fmt = args.Length > 1 ? args[1].ToLowerInvariant() : "vp8";
+    var iters = args.Length > 2 && int.TryParse(args[2], out var n) ? n : 600;
+    var inputs = BuildDecodeInputs(width, height);
+
+    // inputs order: 0 VP8 lossy, 1 VP8 lossy+alpha, 2 VP8L photo, 3 VP8L graphic, 4 PNG.
+    var pick = fmt switch
+    {
+        "alpha" => inputs[1],
+        "vp8l" or "lossless" => inputs[2],
+        "graphic" => inputs[3],
+        "png" => inputs[4],
+        _ => inputs[0], // "vp8" / default
+    };
+
+    pick.Decode(); // warm up
+    Console.WriteLine($"Looping decode of [{pick.Label}] x{iters} on {width}x{height} (for external profiling, e.g. ultra)...");
+    long sink = 0;
+    for (var i = 0; i < iters; i++)
+    {
+        sink += pick.Decode();
+        if (i % 100 == 0)
+        {
+            Console.WriteLine($"  {i}/{iters}");
+        }
+    }
+
+    Console.WriteLine($"done ({sink} px total).");
+}
+
+// Builds a representative set of encoded inputs (via the library's own encoders, so the tool
+// stays BCL-only and self-contained) and a decode thunk for each, returning the pixel count.
+static (string Label, byte[] Bytes, Func<long> Decode)[] BuildDecodeInputs(int width, int height)
+{
+    // Smoother than the encode-path photo so the content is photo-like (the loop filter and
+    // chroma upsampling engage the way they do on real images, not on pure noise).
+    var photo = MakePhoto(width, height, noiseAmp: 6);
+    var photoAlpha = MakePhotoWithAlpha(width, height);
+    var graphic = MakeGraphic(width, height);
+
+    var vp8 = Smush.ToWebp(photo, width, height, new WebpOptions { Lossless = false, Quality = 80 });
+    var vp8Alpha = Smush.ToWebp(photoAlpha, width, height, new WebpOptions { Lossless = false, Quality = 80 });
+    var vp8lPhoto = Smush.ToWebp(photo, width, height, new WebpOptions { Lossless = true });
+    var vp8lGraphic = Smush.ToWebp(graphic, width, height, new WebpOptions { Lossless = true });
+    var png = Smush.ToPng(photo, width, height, new SmushOptions { MaxColors = 256 });
+
+    static Func<long> Webp(byte[] b) => () => { var r = Smush.DecodeWebp(b, out var w, out var h); return (long)w * h; };
+    Func<long> Png() => () => { var r = Smush.DecodePng(png, out var w, out var h); return (long)w * h; };
+
+    return
+    [
+        ("VP8 lossy", vp8, Webp(vp8)),
+        ("VP8 lossy + alpha", vp8Alpha, Webp(vp8Alpha)),
+        ("VP8L lossless photo", vp8lPhoto, Webp(vp8lPhoto)),
+        ("VP8L lossless graphic", vp8lGraphic, Webp(vp8lGraphic)),
+        ("PNG (indexed)", png, Png()),
+    ];
+}
 
 static void RunBreakdown(byte[] rgba, SmushOptions opts, int width, int height)
 {
@@ -211,7 +412,7 @@ static void RunBreakdown(byte[] rgba, SmushOptions opts, int width, int height)
 
 // Photo-like RGBA: smooth gradient base + seeded per-pixel noise (high unique-colour count,
 // like a real photograph). Deterministic.
-static byte[] MakePhoto(int w, int h)
+static byte[] MakePhoto(int w, int h, int noiseAmp = 20)
 {
     var data = new byte[w * h * 4];
     var state = 0x1234_5678u;
@@ -221,6 +422,7 @@ static byte[] MakePhoto(int w, int h)
         return (byte)(state >> 24);
     }
 
+    var span = Math.Max(1, noiseAmp * 2);
     for (var y = 0; y < h; y++)
     {
         for (var x = 0; x < w; x++)
@@ -229,9 +431,9 @@ static byte[] MakePhoto(int w, int h)
             var br = x * 200 / (w - 1);
             var bg = y * 200 / (h - 1);
             var bb = 90 + (((x + y) / 5) % 70);
-            data[i + 0] = (byte)Math.Clamp(br + (Next() % 40) - 20, 0, 255);
-            data[i + 1] = (byte)Math.Clamp(bg + (Next() % 40) - 20, 0, 255);
-            data[i + 2] = (byte)Math.Clamp(bb + (Next() % 40) - 20, 0, 255);
+            data[i + 0] = (byte)Math.Clamp(br + (Next() % span) - noiseAmp, 0, 255);
+            data[i + 1] = (byte)Math.Clamp(bg + (Next() % span) - noiseAmp, 0, 255);
+            data[i + 2] = (byte)Math.Clamp(bb + (Next() % span) - noiseAmp, 0, 255);
             data[i + 3] = 255;
         }
     }
@@ -239,8 +441,53 @@ static byte[] MakePhoto(int w, int h)
     return data;
 }
 
+// The photo with a diagonal alpha ramp, so the lossy encode emits an ALPH chunk (exercising
+// the alpha-plane decode path).
+static byte[] MakePhotoWithAlpha(int w, int h)
+{
+    var data = MakePhoto(w, h, noiseAmp: 6);
+    for (var y = 0; y < h; y++)
+    {
+        for (var x = 0; x < w; x++)
+        {
+            data[(((y * w) + x) * 4) + 3] = (byte)(((x + y) * 255) / (w + h - 2));
+        }
+    }
+
+    return data;
+}
+
+// A flat "graphic" with a small palette and large constant runs — the kind of content that
+// compresses to mostly LZ77 back-references, exercising that side of the VP8L decoder.
+static byte[] MakeGraphic(int w, int h)
+{
+    (byte R, byte G, byte B)[] palette =
+    [
+        (20, 24, 28), (240, 240, 235), (200, 40, 50), (40, 130, 200), (245, 200, 40), (60, 170, 90),
+    ];
+    var data = new byte[w * h * 4];
+    for (var y = 0; y < h; y++)
+    {
+        for (var x = 0; x < w; x++)
+        {
+            var c = palette[(((x / 24) + (y / 24)) % palette.Length)];
+            var i = ((y * w) + x) * 4;
+            data[i + 0] = c.R;
+            data[i + 1] = c.G;
+            data[i + 2] = c.B;
+            data[i + 3] = 255;
+        }
+    }
+
+    return data;
+}
+
+// Only ever allocated as an array to measure a compact open-addressed table's footprint, so
+// its fields are deliberately unread (CS0649).
+#pragma warning disable CS0649
 internal struct ColorWeight
 {
     public uint Key;
     public float W;
 }
+#pragma warning restore CS0649

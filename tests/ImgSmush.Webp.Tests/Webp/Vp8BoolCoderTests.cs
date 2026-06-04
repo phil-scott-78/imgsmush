@@ -9,6 +9,10 @@ using ImgSmush.Internal.Webp;
 using ImgSmush.Webp.Tests.Webp;
 using Xunit;
 
+// The library now ships a production Vp8BoolDecoder; this round-trip gate uses the test-only
+// reference decoder (with ReadBool/literal helpers tailored to these tests).
+using Vp8BoolDecoder = ImgSmush.Webp.Tests.Webp.Vp8BoolDecoder;
+
 namespace ImgSmush.Webp.Tests;
 
 public sealed class Vp8BoolCoderTests

@@ -91,6 +91,35 @@ internal readonly struct Vp8Quant
     }
 
     /// <summary>
+    /// Builds the six quantization steps for a general frame (RFC §14.1): a per-segment base
+    /// index plus the five signed per-type deltas from the frame header. Each per-type index is
+    /// clamped to [0, 127] before the lookup. <see cref="ForBaseIndex"/> is the all-zero-delta case.
+    /// </summary>
+    internal static Vp8Quant FromHeader(
+        int baseIndex, int yDcDelta, int y2DcDelta, int y2AcDelta, int uvDcDelta, int uvAcDelta)
+    {
+        static int Clamp(int i) => Math.Clamp(i, 0, 127);
+
+        var y1Dc = DcQLookup[Clamp(baseIndex + yDcDelta)];
+        var y1Ac = AcQLookup[Clamp(baseIndex)];
+        var y2Dc = DcQLookup[Clamp(baseIndex + y2DcDelta)] * 2;
+        var y2Ac = AcQLookup[Clamp(baseIndex + y2AcDelta)] * 155 / 100;
+        if (y2Ac < 8)
+        {
+            y2Ac = 8;
+        }
+
+        var uvDc = DcQLookup[Clamp(baseIndex + uvDcDelta)];
+        if (uvDc > 132)
+        {
+            uvDc = 132;
+        }
+
+        var uvAc = AcQLookup[Clamp(baseIndex + uvAcDelta)];
+        return new Vp8Quant(y1Dc, y1Ac, y2Dc, y2Ac, uvDc, uvAc);
+    }
+
+    /// <summary>
     /// Quantizes a coefficient to a signed level using round-to-nearest. The encoder
     /// is free to choose the rounding/bias; the decoder only multiplies back by
     /// <paramref name="step"/>.

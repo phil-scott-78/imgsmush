@@ -1,0 +1,53 @@
+WebP test corpus
+================
+
+These .webp files are third-party test assets used only by the ImgSmush test suite as
+an independent differential/round-trip corpus for the VP8L decoder. They are NOT part of
+the shipping ImgSmush library and are not redistributed in the NuGet package.
+
+Sources and licenses
+---------------------
+
+libwebp-test-data  (BSD 3-Clause, The WebM Project)
+  https://github.com/webmproject/libwebp-test-data
+    lossless1.webp
+    lossless3.webp
+    lossless_color_transform.webp
+    dual_transform.webp
+    color_cache_bits_11.webp
+    near_lossless_75.webp
+    bad_palette_index.webp
+    small_1x1.webp
+    small_13x1.webp
+    small_1x13.webp
+    small_31x13.webp
+    test.webp
+    lossy_q0_f100.webp
+    lossy_extreme_probabilities.webp
+    lossy_alpha1.webp
+    lossy_alpha2.webp
+    lossy_alpha3.webp
+    lossy_alpha4.webp
+    alpha_no_compression.webp
+    alpha_filter_1.webp
+    alpha_filter_2.webp
+    alpha_filter_3.webp
+
+web-platform-tests  (BSD 3-Clause)
+  https://github.com/web-platform-tests/wpt
+    webp-animated.webp   (images/webp-animated.webp)
+
+Notes
+-----
+- VP8L (lossless) files drive the ImageSharp differential gate (WebpDecoderOracleTests).
+- test.webp and the small_* files are VP8 (lossy) and webp-animated.webp is an animated
+  VP8X; these exercise the decoder's NotSupportedException rejection contract.
+- The CC-licensed Google "WebP Gallery" photos are intentionally NOT committed here, to
+  keep the committed corpus under a single permissive (BSD-3) license. The BSD-3 files
+  above already exercise every VP8L feature path, including predictor and meta-Huffman.
+
+BSD 3-Clause License (covering the libwebp-test-data and web-platform-tests files)
+---------------------------------------------------------------------------------
+Redistribution and use in source and binary forms, with or without modification, are
+permitted provided that the conditions of the BSD 3-Clause License are met. The full
+license text is available from the upstream repositories linked above.

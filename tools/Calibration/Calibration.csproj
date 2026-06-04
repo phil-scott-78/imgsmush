@@ -3,11 +3,16 @@
   <!--
     Dev-only profiling tool. Its ASSEMBLY NAME is "Calibration", which matches the
     [assembly: InternalsVisibleTo("Calibration")] hook in src/ImgSmush/AssemblyInfo.cs,
-    so it can drive the internal quantize pipeline stage-by-stage for allocation/timing
-    breakdowns. BCL-only, like the library. Not part of ImgSmush.slnx.
+    so it can drive the internal pipelines for allocation/timing breakdowns. BCL-only,
+    like the library. Not part of ImgSmush.slnx.
 
-    Usage: "dotnet run -c Release" prints the per-stage alloc/time breakdown; passing a
-    trailing "loop 300" arg runs a tight ToPng loop for an external profiler (e.g. ultra).
+    Run with "dotnet run -c Release" and a mode arg. Modes:
+      encode | (default)   per-stage alloc/time breakdown of the PNG quantize/encode path
+      decode               "loading" profile: Smush.DecodeWebp/DecodePng per-format
+                           throughput + allocation, plus a VP8-lossy phase breakdown
+                           (header, macroblock, loop filter, yuv+upsample, alpha)
+      loop [n]             tight ToPng loop for an external sampling profiler (e.g. ultra)
+      decode-loop [fmt n]  tight decode loop (fmt: vp8, alpha, vp8l, graphic, png)
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

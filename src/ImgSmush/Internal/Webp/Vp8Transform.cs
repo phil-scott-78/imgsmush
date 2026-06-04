@@ -13,6 +13,13 @@ internal static class Vp8Transform
     private const int CosPi8SqrtMinus1 = 20091;
     private const int SinPi8Sqrt2 = 35468;
 
+    // The fixed-point products are taken in 64-bit before the >>16: a spec-legal (or crafted)
+    // coefficient up to ~600K times 35468 exceeds int32. For in-range values the result is
+    // identical to the 32-bit computation, so encoder reconstruction is unaffected.
+    private static int MulSin(int v) => (int)(((long)v * SinPi8Sqrt2) >> 16);
+
+    private static int MulCos(int v) => (int)(((long)v * CosPi8SqrtMinus1) >> 16);
+
     /// <summary>Forward 4x4 DCT of a residual block (rows then columns).</summary>
     /// <param name="input">16 residual samples, row-major.</param>
     /// <param name="output">16 DCT coefficients, row-major.</param>
@@ -67,12 +74,12 @@ var i = 0; i < 4; i++)
             var a1 = ip0 + ip8;
             var b1 = ip0 - ip8;
 
-            var t1 = (ip4 * SinPi8Sqrt2) >> 16;
-            var t2 = ip12 + ((ip12 * CosPi8SqrtMinus1) >> 16);
+            var t1 = MulSin(ip4);
+            var t2 = ip12 + MulCos(ip12);
             var c1 = t1 - t2;
 
-            t1 = ip4 + ((ip4 * CosPi8SqrtMinus1) >> 16);
-            t2 = (ip12 * SinPi8Sqrt2) >> 16;
+            t1 = ip4 + MulCos(ip4);
+            t2 = MulSin(ip12);
             var d1 = t1 + t2;
 
             tmp[i + 0] = a1 + d1;
@@ -92,12 +99,12 @@ var i = 0; i < 4; i++)
             var a1 = ip0 + ip2;
             var b1 = ip0 - ip2;
 
-            var t1 = (ip1 * SinPi8Sqrt2) >> 16;
-            var t2 = ip3 + ((ip3 * CosPi8SqrtMinus1) >> 16);
+            var t1 = MulSin(ip1);
+            var t2 = ip3 + MulCos(ip3);
             var c1 = t1 - t2;
 
-            t1 = ip1 + ((ip1 * CosPi8SqrtMinus1) >> 16);
-            t2 = (ip3 * SinPi8Sqrt2) >> 16;
+            t1 = ip1 + MulCos(ip1);
+            t2 = MulSin(ip3);
             var d1 = t1 + t2;
 
             output[o + 0] = (a1 + d1 + 4) >> 3;
