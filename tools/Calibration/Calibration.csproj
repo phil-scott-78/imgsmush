@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Dev-only profiling tool. Its ASSEMBLY NAME is "Calibration", which matches the
+    [assembly: InternalsVisibleTo("Calibration")] hook in src/ImgSmush/AssemblyInfo.cs,
+    so it can drive the internal quantize pipeline stage-by-stage for allocation/timing
+    breakdowns. BCL-only, like the library. Not part of ImgSmush.slnx.
+
+    Usage: "dotnet run -c Release" prints the per-stage alloc/time breakdown; passing a
+    trailing "loop 300" arg runs a tight ToPng loop for an external profiler (e.g. ultra).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Calibration</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ImgSmush\ImgSmush.csproj" />
+  </ItemGroup>
+
+</Project>
