@@ -1,15 +1,58 @@
 # ImgSmush
 
-A fast, MIT-licensed, dependency-free **pure-C#** image codec. It turns 32-bit
-**RGBA** pixels into great-looking 8-bit **indexed PNGs** and **WebP** (lossy VP8
-with a lossless alpha channel, or lossless VP8L), downscales in linear light, and
-can generate a whole **responsive image set** from a single original. No native
-binaries, no P/Invoke — just managed BCL code, so it runs anywhere .NET runs,
+A small, **MIT-licensed, dependency-free, pure-C#** image quantizer and WebP encoder.
+It turns 32-bit **RGBA** pixels into great-looking 8-bit **indexed PNGs** and **WebP**
+(lossy VP8 with a lossless alpha channel, or lossless VP8L), downscales in linear light,
+and can generate a whole **responsive image set** from a single original — with **no
+native binaries, no P/Invoke, and no NuGet dependencies**, so it runs anywhere .NET runs,
 right down to the browser via WebAssembly.
+
+It won't out-run native libwebp or shave the last few percent off a WebP file — and
+that's fine. What you get instead is the same visual quality, notably small **indexed
+PNGs**, a small memory footprint, and a single managed DLL with zero strings attached:
+the kind of thing you can drop into a Blazor app, an AOT microservice, or a browser tab
+and forget about. **For most projects you should reach for ImageSharp instead** — see
+[Is this the right library for you?](#is-this-the-right-library-for-you) below. This is
+built for the narrow slice where dependency-free portability is what you actually need.
 
 **▶ Live demo:** **[phil-scott-78.github.io/imgsmush](https://phil-scott-78.github.io/imgsmush/)**
 — the library AOT-compiled to WebAssembly, quantizing and encoding entirely in your
 browser (no server, no upload).
+
+## Is this the right library for you?
+
+Probably not — and that's an honest answer, not modesty.
+
+**For most .NET image work, use [ImageSharp](https://github.com/SixLabors/ImageSharp).**
+It's excellent: it decodes and encodes a wide range of formats, is faster, more
+full-featured, and far more battle-tested than this. If you want raw native speed instead,
+[SkiaSharp](https://github.com/mono/SkiaSharp) and
+[Magick.NET](https://github.com/dlemstra/Magick.NET) are the heavyweights. Any of those is
+the right default for the large majority of projects, and ImgSmush won't try to talk you
+out of them — it isn't a general-purpose imaging library and has no image **decoder** at
+all (you bring your own RGBA pixels).
+
+ImgSmush exists for a **narrow slice** those libraries don't quite cover:
+
+- **Zero dependencies, genuinely portable.** Pure BCL managed code — no native binaries,
+  no P/Invoke. It runs identically under **NativeAOT** and in the **browser via
+  WebAssembly**, where native-backed encoders can't follow. One small DLL, every platform.
+- **MIT, no strings.** A permissive, clean-room implementation — no GPL, nothing to sign.
+  (ImageSharp's current major version ships under a split license that can require a paid
+  commercial license — a non-issue for many, a blocker for some. Worth checking for your
+  use.)
+- **Lean.** The quantizer and PNG encoder are allocation-light and stay **off the Large
+  Object Heap**, which matters in memory-capped WASM heaps and cold-start serverless
+  functions.
+- **Good at its one job.** For 8-bit **indexed (palette) PNGs** — the pngquant-style
+  "make this graphic small" case — its output is competitive with the best quantizers and
+  noticeably smaller than a general-purpose full-colour PNG encoder, at matching quality.
+
+**The short version:** if you need a dependency-free, MIT, AOT/WASM-friendly way to
+quantize images and encode WebP — especially client-side or on constrained runtimes — this
+is built for exactly that, and you'll be happy. If you need broad format support, maximum
+throughput, or you're crunching photos server-side at scale, use ImageSharp or a native
+library and don't look back.
 
 ## Highlights
 
@@ -17,6 +60,8 @@ browser (no server, no upload).
   dependencies. AOT-compatible, and runs anywhere .NET runs, including the browser
   (WebAssembly — see the live demo above).
 - **Multi-target.** Builds for **.NET 8** and **.NET 10**.
+- **Lean.** The quantize + indexed-PNG path is allocation-light and stays off the Large
+  Object Heap — friendly to WebAssembly heaps and AOT/serverless cold starts.
 - **Indexed PNG.** Standards-compliant 8-bit palette PNGs (`PLTE`, plus `tRNS` when
   the palette has transparency).
 - **WebP.** Lossy (VP8) with a losslessly-compressed alpha channel, or fully
