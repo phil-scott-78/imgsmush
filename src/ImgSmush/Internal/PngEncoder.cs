@@ -205,25 +205,20 @@ internal static class PngEncoder
 
     private static void WriteIdat(Stream output, ReadOnlySpan<byte> indices, int width, int height)
     {
-        // Build the filtered scanline buffer: filter byte 0 (None) per row, then
-        // the row's palette indices.
-        var rowStride = 1 + width;
-        var filtered = new byte[height * rowStride];
-        for (var row = 0; row < height; row++)
-        {
-            var destBase = row * rowStride;
-            filtered[destBase] = 0; // filter type: None
-            indices.Slice(row * width, width).CopyTo(filtered.AsSpan(destBase + 1, width));
-        }
-
-        // ZLibStream emits a full zlib stream (header + DEFLATE + Adler-32), so we
-        // do NOT add the envelope manually.
+        // Stream the filtered scanlines straight into the deflate stream -- filter byte 0
+        // (None) followed by the row's palette indices, one row at a time -- so the full
+        // width*height filtered buffer never has to be materialized. ZLibStream emits a
+        // complete zlib stream (header + DEFLATE + Adler-32), so we add no envelope.
         byte[] idatData;
         using (var zms = new MemoryStream())
         {
             using (var zlib = new ZLibStream(zms, CompressionLevel.Optimal, leaveOpen: true))
             {
-                zlib.Write(filtered, 0, filtered.Length);
+                for (var row = 0; row < height; row++)
+                {
+                    zlib.WriteByte(0); // filter type: None
+                    zlib.Write(indices.Slice(row * width, width));
+                }
             }
 
             idatData = zms.ToArray();

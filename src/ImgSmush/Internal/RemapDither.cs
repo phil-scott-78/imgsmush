@@ -65,7 +65,6 @@ internal static class RemapDither
     /// Palette in <see cref="FPixel"/> space, index-aligned with
     /// <paramref name="nearestMap"/>; used to compute the quantization error.
     /// </param>
-    /// <param name="contrast">Per-pixel edge weights that modulate dither strength.</param>
     /// <param name="ditheringLevel">User dithering level in <c>(0, 1]</c>.</param>
     /// <param name="gammaLut">Gamma tables for input pixel conversion.</param>
     /// <returns>
@@ -78,7 +77,6 @@ internal static class RemapDither
         int height,
         NearestMap nearestMap,
         ReadOnlySpan<FPixel> palette,
-        ContrastMap contrast,
         float ditheringLevel,
         in GammaLut gammaLut)
     {
@@ -100,6 +98,13 @@ internal static class RemapDither
         var curError = new Vector4[width];
         var nextError = new Vector4[width];
 
+        // The dither-strength edge weights come from a luminance gradient that reaches one
+        // row down, so we slide a current/next luminance row pair (and compute each edge
+        // weight inline below) rather than materializing a full width*height contrast map.
+        var lumCur = new float[width];
+        var lumNext = new float[width];
+        ContrastMap.ComputeRowLuma(rgba, gammaLut, 0, width, lumCur);
+
         var stride = width * 4;
         var clampMin = new Vector4(-ErrorClamp);
         var clampMax = new Vector4(ErrorClamp);
@@ -109,6 +114,12 @@ internal static class RemapDither
             var leftToRight = (row & 1) == 0;
             var rowSpan = rgba.Slice(row * stride, stride);
             var destBase = row * width;
+
+            var hasNextRow = row + 1 < height;
+            if (hasNextRow)
+            {
+                ContrastMap.ComputeRowLuma(rgba, gammaLut, row + 1, width, lumNext);
+            }
 
             // Clear the next-row accumulator before we start diffusing into it.
             Array.Clear(nextError);
@@ -143,8 +154,13 @@ internal static class RemapDither
                 var quantError = target.Value - palette[idx].Value;
 
                 // Modulate the pushed error by dither level and the edge weight so
-                // flat areas diffuse little and edges diffuse the full amount.
-                var strength = ditheringLevel * contrast.WeightAt(destBase + col);
+                // flat areas diffuse little and edges diffuse the full amount. The edge
+                // weight is derived inline from the sliding luminance window (right and
+                // down neighbours), so no full-image contrast map is needed.
+                var here = lumCur[col];
+                var right = lumCur[col + 1 < width ? col + 1 : col];
+                var down = hasNextRow ? lumNext[col] : here;
+                var strength = ditheringLevel * ContrastMap.EdgeWeight(here, right, down);
                 var push = quantError * strength;
 
                 // Distribute with the FS kernel (denominator 16). On right-to-left
@@ -178,8 +194,13 @@ internal static class RemapDither
                 }
             }
 
-            // Promote next-row error to the current-row buffer for the next pass.
+            // Promote next-row error to the current-row buffer for the next pass, and
+            // advance the luminance window (this row's "next" becomes the next row's "cur").
             (curError, nextError) = (nextError, curError);
+            if (hasNextRow)
+            {
+                (lumCur, lumNext) = (lumNext, lumCur);
+            }
         }
 
         return indices;
