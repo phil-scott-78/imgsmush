@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
@@ -25,6 +25,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ImgSmush\ImgSmush.csproj" />
+  </ItemGroup>
+
+  <!-- Real-world WebP files (BSD-3 libwebp-test-data / WPT, public-domain WebP Gallery)
+       used as the ImageSharp differential corpus for the VP8L decoder. See Assets/webp/NOTICE. -->
+  <ItemGroup>
+    <None Include="Assets\webp\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

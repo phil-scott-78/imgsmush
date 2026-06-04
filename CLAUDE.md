@@ -20,7 +20,8 @@ dotnet build ImgSmush.slnx -c Debug
 dotnet test  ImgSmush.slnx -c Debug
 ```
 
-The library multi-targets **net8.0;net10.0**; the .NET 10 SDK builds both.
+The library targets **net10.0** only — the hot paths use the newer cross-platform SIMD
+(`System.Runtime.Intrinsics` / `Vector256`), e.g. the VP8 YUV→RGB conversion.
 
 Per-project commands mirror CI:
 
@@ -66,9 +67,10 @@ The library ships **no GPL code and no native dependency**.
 ### Public surface — the `Smush` static partial class
 
 `Smush` is one `public static partial class` split across `Smush.cs` (Quantize, ToPng,
-ToWebp), `Smush.Resize.cs`, `Smush.Responsive.cs`, and `Smush.Decode.cs` (DecodePng — the
-only **input** entry point; reads a non-interlaced PNG into RGBA8 via the internal
-`PngDecoder`, the inverse of `PngEncoder`). Everything else under
+ToWebp), `Smush.Resize.cs`, `Smush.Responsive.cs`, and `Smush.Decode.cs` (the two **input**
+entry points: `DecodePng` reads a non-interlaced PNG into RGBA8 via the internal
+`PngDecoder`, the inverse of `PngEncoder`; `DecodeWebp` reads a still WebP — lossless VP8L
+or lossy VP8 (+ALPH alpha), the inverse of `ToWebp` — via `WebpDecoder`). Everything else under
 `src/ImgSmush/Internal/**` is `internal`. Public option records
 (`SmushOptions`, `WebpOptions`, `ResponsiveOptions`) each expose `.Validated()`, which
 returns a copy with every field clamped to its valid range; the entry points call it
@@ -124,6 +126,29 @@ Set them only before a quantize call, never concurrently with one.
 - `AlphaEncoder` — losslessly-compressed alpha channel for lossy WebP.
 - `WebpContainerWriter` — the RIFF/WebP container (lossy and lossless).
 
+### WebP decoder (`src/ImgSmush/Internal/Webp`, the read side of `Smush.DecodeWebp`)
+
+Clean-room from the same specs as the encoders, and it **reuses the encoder primitives**
+(inverse `Vp8Transform`, `Vp8Predict`, `Vp8Quant`, `Vp8Tokens`/`Vp8DefaultProbs`, `Vp8Color`,
+`Vp8lLz77`, `CanonicalHuffman`) rather than duplicating them — those are the bitstream
+ground-truth the decoder must mirror exactly.
+
+- `WebpDecoder` — RIFF/chunk walk, FourCC dispatch, animation rejection (the inverse of
+  `WebpContainerWriter`).
+- `Vp8lReader` (+ `Vp8lBitReader`, `Vp8lHuffmanTable`, `Vp8lTransforms`) — **full** VP8L
+  lossless decode: all four transforms, color cache, and meta-Huffman, not just the subset
+  the encoder emits. `Vp8lReader.DecodeAlpha` decodes a lossy file's `ALPH` plane.
+- `Vp8Decoder` (+ `.Reconstruct`, `.Color`, `Vp8BoolDecoder`, `Vp8LoopFilter`) — VP8 lossy
+  keyframe decode: header/macroblock parse, intra reconstruction, the RFC §15 in-loop
+  deblocking filter, 4:2:0 fancy chroma upsampling, and the `ALPH` alpha channel.
+
+Both paths are verified **bit-exact against the ImageSharp v2 oracle** on a committed
+real-world corpus (`tests/.../Assets/webp/`, BSD-3 + WPT, see its `NOTICE`). When touching
+the decoder, keep that differential green — for lossy it covers segmentation, multi-partition,
+every VP8 version, max quantizer + max loop filter, and all four `ALPH` filter methods. The
+test-only `Vp8BoolDecoder`/`Vp8lBitReader`/`Vp8lDecoder` helpers predate the production
+decoders and now share their names, so a few test files alias them with `using` to disambiguate.
+
 ### Resize & responsive
 
 `Internal/Resize` (`Resampler`, `ResampleKernels`, `WeightTable`, `SrgbLinearLut`) is
@@ -156,12 +181,23 @@ reference encoder it's allowed to ship.
 `tools/Calibration` is a dev-only, non-shipping harness that lives **outside
 `ImgSmush.slnx`** so it never reaches the library's build or CI. Its assembly name is
 `Calibration`, which trips the `InternalsVisibleTo("Calibration")` hook, so it can drive
-the internal pipeline directly (and flip `EngineTuning` switches). `dotnet run -c Release
---project tools/Calibration` prints a **per-stage allocation + time breakdown** of the PNG
-path (it replays `Smush.Quantize`'s stages around `GC.GetTotalAllocatedBytes`) — the
-fastest way to find allocation hot spots without a profiler. `... -- loop 300` runs a tight
-`ToPng` loop as a target for an external sampling profiler (e.g. `ultra`). BCL-only, like
-the library.
+the internal pipelines directly (flip `EngineTuning` switches, toggle `Vp8DecodeProfiler`).
+It covers **both directions**:
+
+- **Encode** (`dotnet run -c Release --project tools/Calibration`, the default mode): a
+  **per-stage allocation + time breakdown** of the PNG path — it replays `Smush.Quantize`'s
+  stages around `GC.GetTotalAllocatedBytes`, the fastest way to find allocation hot spots
+  without a profiler. `... -- loop 300` runs a tight `ToPng` loop for an external sampling
+  profiler (e.g. `ultra`).
+- **Decode / "loading"** (`... -- decode`): per-format throughput + allocation for
+  `Smush.DecodeWebp`/`DecodePng` (VP8 lossy, lossy+alpha, VP8L photo/graphic, PNG), plus a
+  **VP8-lossy phase breakdown** (header / macroblock decode / loop filter / yuv+upsample /
+  alpha) via the gated `Vp8DecodeProfiler` hook in `src/.../Webp` (a no-op unless
+  `Enabled`). `... -- decode-loop <fmt> <n>` is the tight-loop target for `ultra`. Note the
+  built-in decode content is intentionally **smoother** than the encode photo so the loop
+  filter and chroma upsampler engage realistically (pure noise makes the filter a near-no-op).
+
+BCL-only, like the library.
 
 ## Samples & demo
 

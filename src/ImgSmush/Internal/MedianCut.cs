@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
+
 namespace ImgSmush.Internal;
 
 /// <summary>
@@ -42,46 +44,58 @@ internal static class MedianCut
             return boxes;
         }
 
-        // Start with one box covering the whole array (§6 step 1).
-        boxes.Add(ColorBox.Compute(items, 0, items.Length));
-
-        // Main loop: repeatedly split the highest-priority splittable box until
-        // we reach the target color count or run out of splittable boxes (§6).
-        while (boxes.Count < targetColors)
+        // Pooled channel-key scratch reused by every split's sort (and across quantize calls):
+        // the median sort runs on a compact, contiguous float key array — far cheaper than an
+        // introsort comparing one channel of 20-byte structs — and the pool avoids a repeated
+        // Large-Object-Heap allocation for high-color histograms.
+        var keys = ArrayPool<float>.Shared.Rent(items.Length);
+        try
         {
-            var bestIndex = SelectMaxPriorityBox(boxes);
-            if (bestIndex < 0)
+            // Start with one box covering the whole array (§6 step 1).
+            boxes.Add(ColorBox.Compute(items, 0, items.Length));
+
+            // Main loop: repeatedly split the highest-priority splittable box until
+            // we reach the target color count or run out of splittable boxes (§6).
+            while (boxes.Count < targetColors)
             {
-                // All remaining boxes are unsplittable (§6 step 4b).
-                break;
+                var bestIndex = SelectMaxPriorityBox(boxes);
+                if (bestIndex < 0)
+                {
+                    // All remaining boxes are unsplittable (§6 step 4b).
+                    break;
+                }
+
+                var parent = boxes[bestIndex];
+                var channel = parent.BestSplitChannel;
+
+                var splitOffset = FindWeightedMedianSplit(
+                    items, keys, parent.Start, parent.Length, channel, parent.TotalWeight);
+
+                // §5.3: a split that would leave a child empty cannot be emitted;
+                // mark the box unsplittable (priority 0) and continue.
+                if (splitOffset <= 0 || splitOffset >= parent.Length)
+                {
+                    parent.SplitPriority = 0f;
+                    boxes[bestIndex] = parent;
+                    continue;
+                }
+
+                // §5.4: recompute statistics for both children from scratch.
+                var left = ColorBox.Compute(items, parent.Start, splitOffset);
+                var right = ColorBox.Compute(
+                    items, parent.Start + splitOffset, parent.Length - splitOffset);
+
+                // Replace the parent with the left child in place; append the right.
+                boxes[bestIndex] = left;
+                boxes.Add(right);
             }
 
-            var parent = boxes[bestIndex];
-            var channel = parent.BestSplitChannel;
-
-            var splitOffset = FindWeightedMedianSplit(
-                items, parent.Start, parent.Length, channel, parent.TotalWeight);
-
-            // §5.3: a split that would leave a child empty cannot be emitted;
-            // mark the box unsplittable (priority 0) and continue.
-            if (splitOffset <= 0 || splitOffset >= parent.Length)
-            {
-                parent.SplitPriority = 0f;
-                boxes[bestIndex] = parent;
-                continue;
-            }
-
-            // §5.4: recompute statistics for both children from scratch.
-            var left = ColorBox.Compute(items, parent.Start, splitOffset);
-            var right = ColorBox.Compute(
-                items, parent.Start + splitOffset, parent.Length - splitOffset);
-
-            // Replace the parent with the left child in place; append the right.
-            boxes[bestIndex] = left;
-            boxes.Add(right);
+            return boxes;
         }
-
-        return boxes;
+        finally
+        {
+            ArrayPool<float>.Shared.Return(keys);
+        }
     }
 
     /// <summary>
@@ -112,27 +126,47 @@ internal static class MedianCut
     /// The returned offset is the exclusive end of the left child.
     /// </summary>
     private static int FindWeightedMedianSplit(
-        HistItem[] items, int start, int length, int channel, float totalWeight)
+        HistItem[] items, float[] keys, int start, int length, int channel, float totalWeight)
     {
         var slice = items.AsSpan(start, length);
+        var keySlice = keys.AsSpan(0, length);
 
-        // Sort the slice by the chosen channel value (ascending). The sort only
-        // touches the current box's slice.
+        // Extract the split channel into the compact key buffer, then sort the slice by those
+        // keys. Comparing 4-byte contiguous floats (vs one channel of a scattered 20-byte
+        // struct, through a delegate) roughly halves the sort time.
         switch (channel)
         {
             case 0:
-                slice.Sort(static (a, b) => a.Color.R.CompareTo(b.Color.R));
+                for (var k = 0; k < length; k++)
+                {
+                    keySlice[k] = slice[k].Color.Value.X;
+                }
+
                 break;
             case 1:
-                slice.Sort(static (a, b) => a.Color.G.CompareTo(b.Color.G));
+                for (var k = 0; k < length; k++)
+                {
+                    keySlice[k] = slice[k].Color.Value.Y;
+                }
+
                 break;
             case 2:
-                slice.Sort(static (a, b) => a.Color.B.CompareTo(b.Color.B));
+                for (var k = 0; k < length; k++)
+                {
+                    keySlice[k] = slice[k].Color.Value.Z;
+                }
+
                 break;
             default:
-                slice.Sort(static (a, b) => a.Color.A.CompareTo(b.Color.A));
+                for (var k = 0; k < length; k++)
+                {
+                    keySlice[k] = slice[k].Color.Value.W;
+                }
+
                 break;
         }
+
+        keySlice.Sort(slice);
 
         var half = totalWeight * 0.5f;
         var accumulated = 0f;

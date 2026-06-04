@@ -8,6 +8,10 @@ using ImgSmush.Internal.Webp;
 using ImgSmush.Webp.Tests.Webp;
 using Xunit;
 
+// The library now ships a production Vp8lBitReader; in this file (which imports both
+// namespaces) refer unambiguously to the test-only reader with its DecodeSymbol helper.
+using Vp8lBitReader = ImgSmush.Webp.Tests.Webp.Vp8lBitReader;
+
 namespace ImgSmush.Webp.Tests;
 
 public sealed class CanonicalHuffmanTests

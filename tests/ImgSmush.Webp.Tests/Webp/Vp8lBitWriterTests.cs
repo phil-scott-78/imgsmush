@@ -5,6 +5,10 @@ using ImgSmush.Internal.Webp;
 using ImgSmush.Webp.Tests.Webp;
 using Xunit;
 
+// Disambiguate from the production ImgSmush.Internal.Webp.Vp8lBitReader: this round-trip
+// gate exercises the test-only reader.
+using Vp8lBitReader = ImgSmush.Webp.Tests.Webp.Vp8lBitReader;
+
 namespace ImgSmush.Webp.Tests;
 
 public sealed class Vp8lBitWriterTests
