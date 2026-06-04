@@ -345,17 +345,23 @@ var i = 0; i < 4; i++) // per-segment absolute quantizer (L(7) value + sign, alw
         Span<int> srcY = stackalloc int[256];
         ExtractBlock(_img.Y, _img.PaddedWidth, bx, by, 16, srcY);
 
+        var timer = default(Vp8EncodeProfiler.PhaseTimer);
+
         // Candidate 1: best 16x16 whole-block mode (luma DC hoisted into a Y2 WHT block).
         Span<int> y2Levels = stackalloc int[16];
         Span<int> yAcLevels = stackalloc int[256]; // plane 0: [subblock*16 + coeff], DC unused
         Span<byte> recon16 = stackalloc byte[256];
+        timer.Start();
         var yMode = BestLumaModeRd(srcY, bx, by, hasAbove, hasLeft, mbX, y2Levels, yAcLevels, recon16, out var cost16);
+        timer.Stop("luma 16x16 RD");
 
         // Candidate 2: B_PRED (16 independent 4x4 sub-block modes, no Y2, plane-3 luma).
         Span<int> bLevels = stackalloc int[256]; // plane 3: [subblock*16 + coeff], DC at 0
         Span<byte> reconB = stackalloc byte[256];
         Span<byte> subModes = stackalloc byte[16];
+        timer.Start();
         var costB = BestBPredRd(srcY, bx, by, mbX, bLevels, reconB, subModes);
+        timer.Stop("luma B_PRED RD");
 
         // Mode decisions above use round-to-nearest quantization for a fast, fair comparison.
         // The chosen luma mode is then finalized with trellis-refined levels (§6.5) so the coded
@@ -380,7 +386,9 @@ var i = 0; i < 4; i++) // per-segment absolute quantizer (L(7) value + sign, alw
         Span<int> vLevels = stackalloc int[64];
         Span<byte> reconU = stackalloc byte[64];
         Span<byte> reconV = stackalloc byte[64];
+        timer.Start();
         var uvMode = BestChromaModeRd(cbx, cby, hasAbove, hasLeft, mbX, srcU, srcV, uLevels, vLevels, reconU, reconV);
+        timer.Stop("chroma RD");
 
         // Finalize chroma with trellis-refined levels.
         Span<byte> predU = stackalloc byte[64];
@@ -394,6 +402,7 @@ var i = 0; i < 4; i++) // per-segment absolute quantizer (L(7) value + sign, alw
 
         // --- Entropy: modes to the header partition, residuals to the token partition. ---
         // segment_id is the first field of the macroblock header (RFC §19.3), before the modes.
+        timer.Start();
         if (_useSegmentation)
         {
             Vp8Tokens.WriteSegmentId(_header, segId, _segTreeProbs);
@@ -431,6 +440,8 @@ var i = 0; i < 4; i++) // per-segment absolute quantizer (L(7) value + sign, alw
                 _leftBMode[sy] = derived;
             }
         }
+
+        timer.Stop("entropy code");
     }
 
     /// <summary>Writes the 16 keyframe sub-block modes for a B_PRED macroblock (RFC §11.3 context).</summary>

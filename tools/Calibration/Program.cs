@@ -22,6 +22,9 @@ var mode = args.Length > 0 ? args[0].ToLowerInvariant() : "encode";
 
 switch (mode)
 {
+    case "encode-webp":
+        RunWebpEncodeProfile(W, H);
+        return;
     case "nearest":
         RunNearestBench(W, H);
         return;
@@ -37,6 +40,62 @@ switch (mode)
     default:
         RunBreakdown(MakePhoto(W, H), new SmushOptions { MaxColors = 256 }.Validated(), W, H);
         return;
+}
+
+// VP8/VP8L WebP encode throughput (Smush.ToWebp), the SUT for the lossy-encoder work.
+static void RunWebpEncodeProfile(int width, int height)
+{
+    var photo = MakePhoto(width, height, noiseAmp: 6);
+    var mp = width * height / 1_000_000.0;
+    const int reps = 12;
+
+    var configs = new (string Label, WebpOptions Opts)[]
+    {
+        ("VP8 lossy q75", new WebpOptions { Lossless = false, Quality = 75 }),
+        ("VP8 lossy q90", new WebpOptions { Lossless = false, Quality = 90 }),
+        ("VP8L lossless", new WebpOptions { Lossless = true }),
+    };
+
+    Console.WriteLine($"WebP encode profile — {width}x{height} ({mp:F2} MP), avg of {reps} reps\n");
+    Console.WriteLine($"{"Config",-18} {"encode ms",10} {"MP/s",8} {"out KB",9} {"alloc KB",10}");
+    Console.WriteLine(new string('-', 60));
+    foreach (var (label, opts) in configs)
+    {
+        Smush.ToWebp(photo, width, height, opts); // warm up
+
+        var a0 = GC.GetTotalAllocatedBytes(true);
+        var sw = Stopwatch.StartNew();
+        var bytes = 0;
+        for (var i = 0; i < reps; i++)
+        {
+            bytes = Smush.ToWebp(photo, width, height, opts).Length;
+        }
+
+        sw.Stop();
+        var ms = sw.Elapsed.TotalMilliseconds / reps;
+        var alloc = (GC.GetTotalAllocatedBytes(true) - a0) / (double)reps;
+        Console.WriteLine($"{label,-18} {ms,10:F2} {mp / (ms / 1000.0),8:F1} {bytes / 1024.0,9:N1} {alloc / 1024.0,10:N0}");
+    }
+
+    // VP8 lossy q90 per-macroblock phase breakdown.
+    const int phaseReps = 12;
+    Vp8EncodeProfiler.Reset();
+    Vp8EncodeProfiler.Enabled = true;
+    for (var i = 0; i < phaseReps; i++)
+    {
+        Smush.ToWebp(photo, width, height, new WebpOptions { Lossless = false, Quality = 90 });
+    }
+
+    Vp8EncodeProfiler.Enabled = false;
+
+    var total = Vp8EncodeProfiler.Records.Values.Sum(v => v.Ms);
+    Console.WriteLine($"\nVP8 lossy q90 — per-macroblock phase breakdown ({phaseReps} reps):\n");
+    Console.WriteLine($"{"Phase",-18} {"time ms",9} {"% time",8} {"calls",12}");
+    Console.WriteLine(new string('-', 50));
+    foreach (var (name, v) in Vp8EncodeProfiler.Records.OrderByDescending(kv => kv.Value.Ms))
+    {
+        Console.WriteLine($"{name,-18} {v.Ms / phaseReps,9:F2} {(total > 0 ? 100.0 * v.Ms / total : 0),7:F1}% {v.Count / phaseReps,12:N0}");
+    }
 }
 
 // Isolated nearest-color search throughput, independent of the other quantize stages — so a
