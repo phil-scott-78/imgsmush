@@ -11,88 +11,12 @@
     <header class="hero">
         <h1 class="wordmark">Img<span>Smush</span></h1>
         <p class="tagline">
-            Crush images right in your browser — to a tight indexed <strong>PNG</strong> or modern
-            <strong>WebP</strong>. The quantizer is pure C# (the ImgSmush library) running on WebAssembly.
+            Drop any image and ImgSmush picks the best output for it — a tight indexed
+            <strong>PNG</strong> for flat art &amp; logos, lossy <strong>WebP</strong> for photos.
+            It never hands back a file bigger than the one you dropped. Pure C# running on WebAssembly.
         </p>
         <div class="privacy mono"><span class="pv-dot"></span> nothing is uploaded — pixels never leave this tab</div>
     </header>
-
-    <div class="controls">
-        <div class="ctl-row ctl-format">
-            <div class="ctl-head mono">OUTPUT FORMAT</div>
-            <div class="seg" role="tablist">
-                @foreach (var f in Formats)
-                {
-                    var on = format == f.Id;
-                    <button type="button" role="tab" aria-selected="@(on ? "true" : "false")"
-                            class="seg-btn @(on ? "on" : "")" @onclick="() => SetFormat(f.Id)">
-                        <span class="seg-sup mono">@f.Sup</span>
-                        <span class="seg-main">@f.Main</span>
-                    </button>
-                }
-            </div>
-            <p class="fmt-desc">@CurrentFormat.Desc</p>
-        </div>
-
-        <div class="ctl-row ctl-tune">
-            <div class="ctl-head mono">TUNING</div>
-            @if (format == "png")
-            {
-                <div class="opt-block">
-                    <div class="opt-top">
-                        <span class="opt-label mono">MAX COLORS</span>
-                        <span class="opt-val mono">@maxColors</span>
-                    </div>
-                    <input type="range" class="rng" min="2" max="256" step="1"
-                           style="--fill:@(SliderFill(maxColors, 2, 256))%"
-                           @bind="maxColors" @bind:event="oninput" @bind:after="ScheduleReprocess" />
-                </div>
-                <div class="adv">
-                    <button type="button" class="adv-toggle mono" aria-expanded="@(advOpen ? "true" : "false")"
-                            @onclick="() => advOpen = !advOpen">
-                        <span class="adv-caret @(advOpen ? "open" : "")">▸</span> ADVANCED
-                    </button>
-                    @if (advOpen)
-                    {
-                        <div class="adv-body">
-                            <label class="switch-row">
-                                <button type="button" class="switch @(dither ? "on" : "")" role="switch"
-                                        aria-checked="@(dither ? "true" : "false")" @onclick="ToggleDither">
-                                    <span class="knob"></span>
-                                </button>
-                                <div>
-                                    <div class="sw-title">Floyd–Steinberg dithering</div>
-                                    <div class="sw-sub mono">scatters pixels to fake more shades from a small palette</div>
-                                </div>
-                            </label>
-                        </div>
-                    }
-                </div>
-            }
-            else if (format == "webp-lossy")
-            {
-                <div class="opt-block">
-                    <div class="opt-top">
-                        <span class="opt-label mono">QUALITY</span>
-                        <span class="opt-val mono">@quality</span>
-                    </div>
-                    <input type="range" class="rng" min="1" max="100" step="1"
-                           style="--fill:@(SliderFill(quality, 1, 100))%"
-                           @bind="quality" @bind:event="oninput" @bind:after="ScheduleReprocess" />
-                </div>
-            }
-            else
-            {
-                <div class="lossless-note">
-                    <span class="ll-check">✓</span>
-                    <div>
-                        <div class="ll-title">Nothing to tune</div>
-                        <div class="ll-sub mono">every pixel preserved exactly</div>
-                    </div>
-                </div>
-            }
-        </div>
-    </div>
 
     <div class="drop @(HasFiles ? "drop-compact" : "")" @ref="dropzone">
         <InputFile class="drop-input" multiple OnChange="OnFiles" accept="image/*" />
@@ -103,14 +27,14 @@
             </svg>
         </div>
         <div class="drop-title">Drop images here, or <span>click to browse</span></div>
-        <div class="drop-sub mono">PNG · JPEG · WebP   ·   one or many   ·   crushed locally, pixels never leave this tab</div>
+        <div class="drop-sub mono">PNG · JPEG · WebP · GIF   ·   format chosen for you   ·   crushed locally, pixels never leave this tab</div>
     </div>
 
     @if (!HasFiles)
     {
         <div class="how">
             <span><b>01</b> drop your images</span>
-            <span><b>02</b> smushed locally in WASM</span>
+            <span><b>02</b> we pick PNG or WebP per file</span>
             <span><b>03</b> download the smaller files</span>
         </div>
     }
@@ -174,10 +98,18 @@
                             <div class="card-name" title="@job.Name">@job.Name</div>
                             <div class="card-meta mono">@CardMeta(job)</div>
                             <div class="card-size">
-                                <span class="sz-old mono">@FormatBytes(job.OriginalBytes)</span>
-                                <span class="sz-arrow">→</span>
-                                <span class="sz-new mono">@FormatBytes(job.CompressedBytes)</span>
-                                <span class="sz-pct mono @(job.Grew ? "grew" : "")">@(job.Grew ? "+" : "−")@(Math.Abs(job.SavedPct))%</span>
+                                @if (job.Kept)
+                                {
+                                    <span class="sz-new mono">@FormatBytes(job.OriginalBytes)</span>
+                                    <span class="sz-pct mono optimal">optimal</span>
+                                }
+                                else
+                                {
+                                    <span class="sz-old mono">@FormatBytes(job.OriginalBytes)</span>
+                                    <span class="sz-arrow">→</span>
+                                    <span class="sz-new mono">@FormatBytes(job.CompressedBytes)</span>
+                                    <span class="sz-pct mono @(job.Grew ? "grew" : "")">@(job.Grew ? "+" : "−")@(Math.Abs(job.SavedPct))%</span>
+                                }
                             </div>
                         </div>
                         <div class="card-actions">
@@ -219,28 +151,28 @@
 @code {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private string format = "png";
-    private int maxColors = 256;
-    private int quality = 80;
-    private bool dither;
-    private bool advOpen;
+    // No knobs: the demo picks the output format per file (see Detect / ProcessOne) and
+    // crushes with sensible fixed settings — up to 256 palette colors with Floyd–Steinberg
+    // dithering for indexed PNG, quality 80 for lossy WebP.
+    private const int PngMaxColors = 256;
+    private const float DitherLevel = 1f;
+    private const int WebpQuality = 80;
+
+    // Above this many distinct colors an "auto" image is treated as a photograph and sent to
+    // lossy WebP; at or below it, a dithered indexed PNG keeps edges crisp and usually wins.
+    private const int PhotoColorThreshold = 4096;
+
     private bool working;
     private ElementReference dropzone;
 
     private readonly List<ImageJob> jobs = new();
     private int runId;
-    private CancellationTokenSource? reprocessCts;
 
-    private sealed record FormatInfo(string Id, string Sup, string Main, string Desc);
-
-    private static readonly FormatInfo[] Formats =
-    {
-        new("png", "PNG", "Indexed", "Crushed to a tight color palette. Best for flat art, logos, transparency."),
-        new("webp-lossy", "WebP", "Lossy", "Smallest files. Best for photos & rich gradients where tiny artifacts are fine."),
-        new("webp-lossless", "WebP", "Lossless", "Pixel-perfect, no quality loss — and usually smaller than PNG."),
-    };
-
-    private FormatInfo CurrentFormat => Formats.First(f => f.Id == format);
+    // How a given input is routed once decoded.
+    //   Lossy   — always lossy WebP (photographic / already-lossy source)
+    //   Indexed — always indexed PNG (palette source: GIF is <=256 colors by definition)
+    //   Auto    — decide by the decoded pixels' color count (PhotoColorThreshold)
+    private enum Route { Lossy, Indexed, Auto }
 
     private bool HasFiles => jobs.Count > 0;
     private int DoneCount => jobs.Count(j => j.Status == JobStatus.Done);
@@ -259,36 +191,38 @@
             await JS.InvokeVoidAsync("imgsmush.wireDropzone", dropzone, "over");
     }
 
-    private void SetFormat(string id)
+    // Classify an input by its magic bytes: a display label plus how it should be routed.
+    // WebP is sniffed down to its sub-chunk — VP8 (lossy) re-encodes to lossy WebP, while
+    // VP8L (lossless) and VP8X (extended) defer to the color-count decision so a lossless
+    // graphic stays a crisp PNG but a lossless photo still becomes a small WebP.
+    private static (string Input, Route Route) Detect(byte[] d)
     {
-        if (format == id) return;
-        format = id;
-        ScheduleReprocess();
-    }
-
-    private void ToggleDither()
-    {
-        dither = !dither;
-        ScheduleReprocess();
-    }
-
-    // Re-crush everything when an option changes, but only after the user pauses
-    // (slider drags would otherwise fire a quantize per tick).
-    private void ScheduleReprocess()
-    {
-        if (jobs.Count == 0) return;
-        reprocessCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        reprocessCts = cts;
-        _ = DebouncedReprocess(cts.Token);
-    }
-
-    private async Task DebouncedReprocess(CancellationToken token)
-    {
-        try { await Task.Delay(220, token); }
-        catch (TaskCanceledException) { return; }
-        if (token.IsCancellationRequested) return;
-        await Run(jobs.ToList());
+        // PNG: 89 50 4E 47
+        if (d.Length >= 4 && d[0] == 0x89 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47)
+            return ("PNG", Route.Auto);
+        // JPEG: FF D8 FF
+        if (d.Length >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF)
+            return ("JPEG", Route.Lossy);
+        // GIF: "GIF8"
+        if (d.Length >= 4 && d[0] == 0x47 && d[1] == 0x49 && d[2] == 0x46 && d[3] == 0x38)
+            return ("GIF", Route.Indexed);
+        // WebP: "RIFF"<u32>"WEBP" then a sub-chunk FourCC at offset 12.
+        if (d.Length >= 16 && d[0] == 0x52 && d[1] == 0x49 && d[2] == 0x46 && d[3] == 0x46
+            && d[8] == 0x57 && d[9] == 0x45 && d[10] == 0x42 && d[11] == 0x50)
+        {
+            // "VP8 " = lossy, "VP8L" = lossless, "VP8X" = extended.
+            if (d[12] == 0x56 && d[13] == 0x50 && d[14] == 0x38)
+            {
+                if (d[15] == 0x20) return ("WebP", Route.Lossy);     // 'VP8 '
+                if (d[15] == 0x4C) return ("WebP", Route.Auto);      // 'VP8L'
+            }
+            return ("WebP", Route.Auto);                            // 'VP8X' / unknown
+        }
+        // BMP: "BM"
+        if (d.Length >= 2 && d[0] == 0x42 && d[1] == 0x4D)
+            return ("BMP", Route.Auto);
+        // Unknown — the browser may still decode it; let the color count decide.
+        return ("Image", Route.Auto);
     }
 
     private async Task OnFiles(InputFileChangeEventArgs e)
@@ -300,12 +234,15 @@
             try { data = await ReadBytes(file); }
             catch { continue; }
 
+            var (inFmt, route) = Detect(data);
             var job = new ImageJob
             {
                 Name = file.Name,
                 ContentType = string.IsNullOrEmpty(file.ContentType) ? "image/png" : file.ContentType,
                 OriginalData = data,
                 OriginalBytes = data.Length,
+                InputFormat = inFmt,
+                Route = route,
                 Status = JobStatus.Queued,
             };
             job.OriginalUrl = await JS.InvokeAsync<string>("imgsmush.objectUrl", data, job.ContentType);
@@ -315,18 +252,13 @@
         if (fresh.Count > 0) await Run(fresh);
     }
 
-    // Process a set of jobs sequentially with the current options. A run-id lets a
-    // newer run (option change or a fresh drop) cancel an in-flight one cleanly.
+    // Process a set of jobs sequentially. A run-id lets a newer run (a fresh drop) cancel
+    // an in-flight one cleanly. Each job already knows how it should be routed.
     private async Task Run(List<ImageJob> targets)
     {
         var myRun = ++runId;
         working = true;
         StateHasChanged();
-
-        var fmt = format;
-        var mc = maxColors;
-        var q = quality;
-        var d = dither;
 
         try
         {
@@ -339,7 +271,7 @@
 
                 try
                 {
-                    await ProcessOne(job, fmt, mc, q, d);
+                    await ProcessOne(job);
                 }
                 catch (Exception ex)
                 {
@@ -361,10 +293,10 @@
         }
     }
 
-    private async Task ProcessOne(ImageJob job, string fmt, int maxColors, int quality, bool dither)
+    private async Task ProcessOne(ImageJob job)
     {
         // The browser decodes (it speaks every format natively); the heavy lifting —
-        // quantize + encode — is pure C# in WASM.
+        // pick a format, quantize + encode — is pure C# in WASM.
         var decoded = await JS.InvokeAsync<byte[]>("imgsmush.decode", job.OriginalData!);
         var w = BitConverter.ToInt32(decoded, 0);
         var h = BitConverter.ToInt32(decoded, 4);
@@ -373,31 +305,51 @@
         job.Width = w;
         job.Height = h;
 
-        // Hand the CPU-heavy quantize + encode to a background thread. With
-        // WasmEnableThreads this is a real worker, so the UI keeps animating and
-        // ImgSmush's internal Parallel.For fans out across cores. (Capture plain
-        // locals — never a Span — across the lambda boundary.)
-        var ditherLevel = dither ? 1f : 0f;
+        // Hand the CPU-heavy color count + quantize + encode to a background thread. With
+        // WasmEnableThreads this is a real worker, so the UI keeps animating and ImgSmush's
+        // internal Parallel.For fans out across cores. (Capture plain locals — never a Span —
+        // across the lambda boundary; the Span is created inside it.)
+        var route = job.Route;
         var outcome = await Task.Run(() =>
         {
             var pixels = decoded.AsSpan(8, w * h * 4);
+            var fmt = route switch
+            {
+                Route.Lossy => "webp-lossy",
+                Route.Indexed => "png",
+                _ => ExceedsColorBudget(pixels, PhotoColorThreshold) ? "webp-lossy" : "png",
+            };
+
             if (fmt == "webp-lossy")
             {
                 // Lossy WebP encodes the original pixels directly (no palette step).
-                var data = Smush.ToWebp(pixels, w, h, new WebpOptions { Quality = quality });
-                return (Data: data, Palette: Array.Empty<byte>(), Colors: 0, Quality: quality);
+                var data = Smush.ToWebp(pixels, w, h, new WebpOptions { Quality = WebpQuality });
+                return (Fmt: fmt, Data: data, Palette: Array.Empty<byte>(), Colors: 0, Quality: WebpQuality);
             }
 
             var r = Smush.Quantize(pixels, w, h,
-                new SmushOptions { MaxColors = maxColors, DitheringLevel = ditherLevel });
-            var outData = fmt == "webp-lossless" ? r.EncodeWebpLossless() : r.EncodePng();
-            return (Data: outData, Palette: r.Palette, Colors: r.ColorCount, Quality: r.Quality);
+                new SmushOptions { MaxColors = PngMaxColors, DitheringLevel = DitherLevel });
+            return (Fmt: fmt, Data: r.EncodePng(), Palette: r.Palette, Colors: r.ColorCount, Quality: r.Quality);
         });
 
-        var mime = fmt == "png" ? "image/png" : "image/webp";
-        if (job.CompressedUrl is not null) await JS.InvokeVoidAsync("imgsmush.revoke", job.CompressedUrl);
+        // Idiot-proof: never hand back a file bigger than the original. If our best encode
+        // didn't beat it, keep the original untouched and say so.
+        if (outcome.Data.Length >= job.OriginalBytes)
+        {
+            job.Kept = true;
+            job.OutputFormat = "keep";
+            job.CompressedData = job.OriginalData;
+            job.CompressedBytes = job.OriginalBytes;
+            job.Colors = 0;
+            job.PaletteHex = null;
+            job.CompressedUrl = await JS.InvokeAsync<string>("imgsmush.objectUrl", job.OriginalData!, job.ContentType);
+            job.Status = JobStatus.Done;
+            return;
+        }
 
-        job.OutputFormat = fmt;
+        var mime = outcome.Fmt == "png" ? "image/png" : "image/webp";
+        job.Kept = false;
+        job.OutputFormat = outcome.Fmt;
         job.CompressedBytes = outcome.Data.Length;
         job.CompressedData = outcome.Data;
         job.Colors = outcome.Colors;
@@ -405,6 +357,21 @@
         job.PaletteHex = outcome.Colors > 0 ? BuildPaletteHex(outcome.Palette, outcome.Colors) : null;
         job.CompressedUrl = await JS.InvokeAsync<string>("imgsmush.objectUrl", outcome.Data, mime);
         job.Status = JobStatus.Done;
+    }
+
+    // True if the image has more than `budget` distinct RGBA colors — stops early the moment
+    // it crosses the line, so a photograph (which blows past it within a few thousand pixels)
+    // costs almost nothing to classify.
+    private static bool ExceedsColorBudget(ReadOnlySpan<byte> rgba, int budget)
+    {
+        var seen = new HashSet<uint>();
+        for (var i = 0; i + 4 <= rgba.Length; i += 4)
+        {
+            var c = (uint)(rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16) | (rgba[i + 3] << 24));
+            if (seen.Add(c) && seen.Count > budget)
+                return true;
+        }
+        return false;
     }
 
     private async Task OpenCompare(ImageJob job)
@@ -425,6 +392,12 @@
     private async Task Download(ImageJob job)
     {
         if (job.CompressedData is null) return;
+        if (job.Kept)
+        {
+            // Unchanged original — give it back as-is, original name and type.
+            await JS.InvokeVoidAsync("imgsmush.download", job.Name, job.CompressedData, job.ContentType);
+            return;
+        }
         var mime = job.OutputFormat == "png" ? "image/png" : "image/webp";
         await JS.InvokeVoidAsync("imgsmush.download", OutName(job.Name, job.OutputFormat), job.CompressedData, mime);
     }
@@ -440,7 +413,7 @@
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var job in done)
             {
-                var name = UniqueName(OutName(job.Name, job.OutputFormat), used);
+                var name = UniqueName(job.Kept ? job.Name : OutName(job.Name, job.OutputFormat), used);
                 // Bytes are already compressed; don't pay to re-compress them.
                 var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
                 await using var es = entry.Open();
@@ -459,7 +432,6 @@
 
     private async Task Clear()
     {
-        reprocessCts?.Cancel();
         runId++; // orphan any in-flight run
         foreach (var job in jobs)
         {
@@ -478,15 +450,19 @@
         return ms.ToArray();
     }
 
-    private string CardMeta(ImageJob job) => job.OutputFormat switch
+    // e.g. "JPEG → WebP  ·  1920×1080  ·  q80"  /  "PNG → PNG  ·  800×600  ·  64 colors"
+    // or, when we left the original alone, "PNG  ·  kept original  ·  800×600".
+    private static string CardMeta(ImageJob job)
     {
-        "webp-lossy" => $"{job.Width}×{job.Height}  ·  WebP q{job.Quality}",
-        "webp-lossless" => $"{job.Width}×{job.Height}  ·  WebP lossless",
-        _ => $"{job.Width}×{job.Height}  ·  {job.Colors} colors",
-    };
+        if (job.Kept)
+            return $"{job.InputFormat}  ·  kept original  ·  {job.Width}×{job.Height}";
 
-    private static string SliderFill(int value, int min, int max)
-        => ((value - min) * 100.0 / (max - min)).ToString("0.##", Inv);
+        var conv = $"{job.InputFormat} → {OutLabel(job.OutputFormat)}";
+        var detail = job.OutputFormat == "webp-lossy" ? $"q{job.Quality}" : $"{job.Colors} colors";
+        return $"{conv}  ·  {job.Width}×{job.Height}  ·  {detail}";
+    }
+
+    private static string OutLabel(string format) => format == "png" ? "PNG" : "WebP";
 
     private static string OutName(string name, string format)
     {
@@ -540,7 +516,10 @@
     {
         public string Name = "";
         public string ContentType = "image/png";
+        public string InputFormat = "Image";
         public string OutputFormat = "png";
+        public Route Route = Route.Auto;
+        public bool Kept;
         public byte[]? OriginalData;
         public JobStatus Status;
         public string? Error;
