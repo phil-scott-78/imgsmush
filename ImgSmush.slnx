@@ -12,5 +12,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/ImgSmush.Tests/ImgSmush.Tests.csproj" />
     <Project Path="tests/ImgSmush.Webp.Tests/ImgSmush.Webp.Tests.csproj" />
+    <Project Path="tests/ImgSmush.Jpeg.Tests/ImgSmush.Jpeg.Tests.csproj" />
   </Folder>
 </Solution>
