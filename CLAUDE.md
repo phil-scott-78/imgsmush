@@ -67,11 +67,12 @@ The library ships **no GPL code and no native dependency**.
 ### Public surface — the `Smush` static partial class
 
 `Smush` is one `public static partial class` split across `Smush.cs` (Quantize, ToPng,
-ToWebp), `Smush.Resize.cs`, `Smush.Responsive.cs`, and `Smush.Decode.cs` (the two **input**
+ToWebp), `Smush.Resize.cs`, `Smush.Responsive.cs`, and `Smush.Decode.cs` (the three **input**
 entry points: `DecodePng` reads a non-interlaced PNG into RGBA8 via the internal
 `PngDecoder`, the inverse of `PngEncoder`; `DecodeWebp` reads a still WebP — lossless VP8L
-or lossy VP8 (+ALPH alpha), the inverse of `ToWebp` — via `WebpDecoder`). Everything else under
-`src/ImgSmush/Internal/**` is `internal`. Public option records
+or lossy VP8 (+ALPH alpha), the inverse of `ToWebp` — via `WebpDecoder`; `DecodeJpeg` reads a
+baseline JPEG via `JpegDecoder`, the one decoder with **no** ImgSmush encoder counterpart).
+Everything else under `src/ImgSmush/Internal/**` is `internal`. Public option records
 (`SmushOptions`, `WebpOptions`, `ResponsiveOptions`) each expose `.Validated()`, which
 returns a copy with every field clamped to its valid range; the entry points call it
 automatically and a `null` options argument means defaults.
@@ -149,6 +150,34 @@ every VP8 version, max quantizer + max loop filter, and all four `ALPH` filter m
 test-only `Vp8BoolDecoder`/`Vp8lBitReader`/`Vp8lDecoder` helpers predate the production
 decoders and now share their names, so a few test files alias them with `using` to disambiguate.
 
+### JPEG decoder (`src/ImgSmush/Internal/Jpeg`, the read side of `Smush.DecodeJpeg`)
+
+Clean-room from ITU-T T.81 / ISO 10918-1 + JFIF + EXIF. Unlike PNG/WebP this decoder has
+**no encoder counterpart** in the library — JPEG is read-only (WebP lossy supersedes it as an
+output). It does **not** reuse the VP8 primitives: VP8's 4x4 integer transform is not JPEG's
+8x8 DCT, VP8L Huffman is LSB-first vs JPEG's MSB-first DC/AC run-length, and VP8 colour is
+studio-swing BT.601 vs JFIF full-range — so each is implemented fresh.
+
+- `JpegDecoder` — the marker walk (SOI/DQT/DHT/SOF/DRI/SOS/APPn/EOI), frame/scan parse, the
+  baseline MCU decode for both interleaved and non-interleaved scans, restart intervals,
+  nearest-neighbour (box) chroma upsampling, and output assembly. **Scope:** baseline +
+  extended-sequential Huffman (SOF0/SOF1), 8-bit, grayscale / YCbCr / Adobe-untransformed RGB,
+  any subsampling. Progressive (SOF2), lossless, arithmetic, 12-bit, and CMYK/YCCK are rejected
+  with `NotSupportedException`. **Non-interleaved block count is `ceil(ValidWidth/8)` (the
+  component's own dimensions, T.81 A.2.2), *not* the MCU-padded grid — don't "fix" it to
+  `BlocksPerLine`.**
+- `JpegBitReader` (ref struct), `JpegHuffmanTable` (canonical min/max-code decode),
+  `JpegIdct` (zigzag + a separable float 8x8 IDCT — the inverse is only spec'd to an accuracy
+  tolerance, T.83), `JpegColor` (JFIF full-range YCbCr→RGB, scalar + a `Vector256` row path),
+  `JpegOrientation` (EXIF tag parse + the 8 orientation transforms, applied so output is upright).
+
+Verified against the **ImageSharp v2 JPEG oracle**, but the gate is **tolerance-based, not
+bit-exact** (PSNR + mean/max per-channel error): the IDCT tolerance and decoder-specific chroma
+upsampling mean no two decoders agree to the bit. The corpus is **generated at test time** by
+ImageSharp's encoder (subsampling/quality/grayscale/odd dims), so it ships no binaries. Box
+upsampling is chosen to match ImageSharp; restart-interval (DRI) coverage is currently the
+mechanical `JpegBitReader.RestartSync` unit test only (ImageSharp's encoder emits no DRI).
+
 ### Resize & responsive
 
 `Internal/Resize` (`Resampler`, `ResampleKernels`, `WeightTable`, `SrgbLinearLut`) is
@@ -166,6 +195,11 @@ quantizes/encodes each size from fresh pixels. Lossy WebP is capped at 16383 px/
   `Vp8lDecoder.cs`, `Vp8BoolDecoder.cs`) for bit-exact round-trips, plus ImageSharp v2
   as an independent decode/PSNR oracle. The `NativeOracle` category (cwebp differential)
   is excluded by default.
+- `tests/ImgSmush.Jpeg.Tests` — drives `Smush.DecodeJpeg` against an ImageSharp v2 JPEG
+  oracle, but **tolerance-based** (PSNR + mean/max per-channel error), since JPEG decode is
+  not bit-reproducible across decoders. The corpus is **generated at test time** by
+  ImageSharp's encoder (hermetic, no committed binaries). Focused unit tests cover the bit
+  reader, EXIF orientation, and format rejection.
 
 When adding encoder features, add the corresponding self-decode round-trip assertion —
 that bit-exact gate is the primary correctness signal, since the library can't lean on a
