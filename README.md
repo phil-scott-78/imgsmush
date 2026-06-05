@@ -30,8 +30,8 @@ full-featured, and far more battle-tested than this. If you want raw native spee
 [Magick.NET](https://github.com/dlemstra/Magick.NET) are the heavyweights. Any of those is
 the right default for the large majority of projects, and ImgSmush won't try to talk you
 out of them — it isn't a general-purpose imaging library. Apart from small built-in
-**PNG and WebP readers**, it has no general image decoder (for other formats you bring
-your own RGBA pixels).
+**PNG, WebP, and JPEG readers**, it has no general image decoder (for other formats you
+bring your own RGBA pixels).
 
 ImgSmush exists for a **narrow slice** those libraries don't quite cover:
 
@@ -71,6 +71,10 @@ library and don't look back.
   or fully lossless (VP8L), and *decode* it back with the matching reader
   (`Smush.DecodeWebp`) — lossy (+alpha) and lossless still images, verified bit-exact
   against the libwebp reference. A rare MIT, pure-managed, zero-dependency .NET WebP codec.
+- **JPEG reader.** A dependency-free baseline-JPEG decoder (`Smush.DecodeJpeg`) for the
+  most common photo input — grayscale or YCbCr at any chroma subsampling, with **EXIF
+  orientation applied** so camera photos come out upright. (Progressive, lossless,
+  arithmetic, and CMYK JPEGs are out of scope and rejected explicitly.)
 - **Responsive sets.** One call resizes + converts + smushes an original into a
   series of sizes for a `<picture>` element, downscaling in **linear light** with
   premultiplied alpha (correct brightness, no colour bleed) and quantizing each size
@@ -87,15 +91,15 @@ dotnet add package ImgSmush
 
 ## Quick start
 
-ImgSmush works on raw RGBA pixels. It ships **small PNG and WebP readers**
-(`Smush.DecodePng`, `Smush.DecodeWebp`) for those inputs; for any other format,
-**bring your own decoder** (ImageSharp, SkiaSharp, System.Drawing, …) to get an RGBA buffer.
+ImgSmush works on raw RGBA pixels. It ships **small PNG, WebP, and JPEG readers**
+(`Smush.DecodePng`, `Smush.DecodeWebp`, `Smush.DecodeJpeg`) for those inputs; for any other
+format, **bring your own decoder** (ImageSharp, SkiaSharp, System.Drawing, …) to get an RGBA buffer.
 
 ```csharp
 using ImgSmush;
 
 // rgba = width * height * 4 bytes, tightly packed R,G,B,A per pixel, row-major.
-// Decode a PNG or WebP with the built-in readers, or supply RGBA from any other decoder.
+// Decode a PNG, WebP, or JPEG with the built-in readers, or supply RGBA from any other decoder.
 byte[] rgba = Smush.DecodePng(File.ReadAllBytes("in.png"), out int w, out int h);
 
 // 1) Quantize to a palette of up to 256 colors.
@@ -176,6 +180,7 @@ byte[] mdBytes = set["md"].Bytes; // or take the bytes directly
 | --- | --- |
 | `Smush.DecodePng(png, out w, out h)` | Decode a non-interlaced PNG → tightly-packed RGBA bytes. |
 | `Smush.DecodeWebp(webp, out w, out h)` | Decode a still WebP (lossy VP8 +alpha, or lossless VP8L) → tightly-packed RGBA bytes. |
+| `Smush.DecodeJpeg(jpeg, out w, out h)` | Decode a baseline JPEG (grayscale/YCbCr, any subsampling, EXIF orientation) → tightly-packed RGBA bytes. |
 | `Smush.Quantize(rgba, w, h, options?)` | Quantize RGBA → `SmushResult`. |
 | `Smush.ToPng(rgba, w, h, options?)` | Quantize and return indexed-PNG bytes. |
 | `Smush.ToWebp(rgba, w, h, webpOptions?)` | Encode WebP — lossy (VP8 + lossless alpha) or lossless (VP8L). |
