@@ -20,8 +20,10 @@ dotnet build ImgSmush.slnx -c Debug
 dotnet test  ImgSmush.slnx -c Debug
 ```
 
-The library targets **net10.0** only — the hot paths use the newer cross-platform SIMD
-(`System.Runtime.Intrinsics` / `Vector256`), e.g. the VP8 YUV→RGB conversion.
+The library (and its test projects) multi-target **net8.0** and **net10.0** — the hot
+paths use cross-platform SIMD (`System.Runtime.Intrinsics` / `Vector256`), e.g. the VP8
+YUV→RGB conversion. Samples, the Blazor demo, benchmarks, and Calibration stay on
+**net10.0**.
 
 Per-project commands mirror CI:
 
