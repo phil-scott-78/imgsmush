@@ -60,7 +60,7 @@ library and don't look back.
 - **100% managed & portable.** Pure BCL — no native binaries, no P/Invoke, no NuGet
   dependencies. AOT-compatible, and runs anywhere .NET runs, including the browser
   (WebAssembly — see the live demo above).
-- **Modern.** Targets **.NET 10** — the hot paths use the latest cross-platform SIMD.
+- **Modern.** Targets **.NET 8** and **.NET 10** — the hot paths use cross-platform SIMD.
 - **Lean.** The quantize + indexed-PNG path is allocation-light and stays off the Large
   Object Heap — friendly to WebAssembly heaps and AOT/serverless cold starts.
 - **Indexed PNG.** Standards-compliant 8-bit palette PNGs (`PLTE`, plus `tRNS` when
@@ -221,7 +221,9 @@ ImgSmush is licensed under the **MIT** license — see [LICENSE](LICENSE).
 
 ## Building from source
 
-Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download). The library
+multi-targets `net8.0` and `net10.0`, so a .NET 8 targeting pack is also required
+(CI installs both SDKs).
 
 ```sh
 dotnet build ImgSmush.slnx -c Debug
